@@ -1,5 +1,7 @@
 import math
 
+import pytest
+
 from shapely.affinity import rotate, scale, translate
 from shapely.geometry import Polygon
 
@@ -72,7 +74,6 @@ def test_streets_named_after_1836_are_not_used():
 
 
 def _sheet(tmp_path, draw):
-    import pytest
 
     cv2 = pytest.importorskip("cv2")  # [vision] extra; CI installs only [dev,geo]
     import numpy as np
@@ -237,3 +238,38 @@ def test_straighten_rejects_a_drawing_that_only_fits_askew():
     assert fit.iou < vp.MIN_IOU or vp.straighten(sheet, ground, fit) is None
     turned = vp.Fit(scale=0.05, angle=30.0, dx=0, dy=0, iou=0.73)
     assert vp.straighten(sheet, ground, turned) is None
+
+
+def test_sheet_metres_per_pixel():
+    # A 32 cm sheet at 1:200 covers 64 m; scanned 2,000 px long, a pixel is 3.2 cm.
+    assert vp.sheet_m_per_px(32.0, 200, 2000) == 0.032
+    assert vp.sheet_m_per_px(None, 200, 2000) is None
+
+
+def test_fit_inside_places_a_drawing_that_leaves_its_yard_out():
+    pytest.importorskip("cv2")  # [vision] extra; CI installs only [dev,geo]
+    # An L-shaped house drawn without the yard that closes its parcel into a rectangle.
+    house = Polygon([(0, 0), (300, 0), (300, 280), (120, 280), (120, 400), (0, 400)])
+    yard = Polygon([(120, 280), (300, 280), (300, 400), (120, 400)])
+    parcel = _ground(house.union(yard), 37)
+    # Turned half round, the yard at the other corner, it fits as well: alone, there is no telling.
+    assert vp.fit_inside(house, parcel, 0.05) is None
+    # The block atlas's built part of the parcel tells which way round it goes.
+    fit = vp.fit_inside(house, parcel, 0.05, atlas_built=_ground(house, 37).buffer(-0.3))
+    assert fit is not None and vp.inside_holds(fit) and fit.ways == 2
+    assert abs(fit.scale - 0.05) < 0.003
+    assert fit.inside > 0.97 and abs(fit.covered - house.area / (house.area + yard.area)) < 0.03
+    assert fit.turn < 1
+    placed = vp.place(vp.to_math(house), fit)
+    assert placed.symmetric_difference(_ground(house, 37)).area / placed.area < 0.1
+
+
+def test_fit_inside_refuses_a_drawing_that_does_not_fill_its_parcel():
+    pytest.importorskip("cv2")  # [vision] extra; CI installs only [dev,geo]
+    # A small square house in a parcel three times its size: it could sit anywhere.
+    house = Polygon([(0, 0), (200, 0), (200, 200), (0, 200)])
+    parcel = _ground(Polygon([(0, 0), (600, 0), (600, 200), (0, 200)]))
+    assert not vp.inside_holds(vp.fit_inside(house, parcel, 0.05))
+    # A scale that cannot be right: the best size is at the end of the range tried.
+    assert vp.fit_inside(house, _ground(Polygon([(0, 0), (400, 0), (400, 400), (0, 400)])), 0.05) is None
+    assert vp.fit_inside(house, parcel, None) is None
