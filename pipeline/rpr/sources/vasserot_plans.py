@@ -97,6 +97,31 @@ TURN_MIN_SIDE_M = 2.5
 MAX_TURN = 6.0
 GOOD_TURN = 3.0
 STRAIGHTEN_WITHIN = 20.0
+# Some sheets draw only the built part and leave an open yard out: no boundary
+# line closes it, so the property read is smaller than the parcel, and a fit
+# that takes its size from the areas blows it up and falls under MIN_IOU. Such
+# a sheet is fitted again at its own scale (`fit_inside`), the paper's long side
+# over its length in the scan: of the 109 Cité fits that held on overlap, half
+# came out 0.98 to 1.12 times that scale, nine in ten 0.9 to 1.27. The sizes
+# tried are those; a best fit at either end is refused. The drawing is then
+# placed where most of it falls inside the parcel, and kept when nearly all of
+# it does, it covers most of the parcel, its walls run along most of the
+# parcel's sides and those walls are turned no more than MAX_TURN. On the Cité,
+# 31 sheets under MIN_IOU were tried and each fit looked at: the 10 kept sit on
+# their parcel; of those just short, rue Haute-des-Ursins n°2 (covering 0.62)
+# was misread, impasse Sainte-Marine n°2 sits askew (9.5°), rue Chanoinesse
+# n°11 (a wing round a garden, covering 0.65) and rue des Marmousets n°3 (walls
+# along 0.64: the parcel holds wings the sheet does not draw) look right but
+# are left out.
+INSIDE_SCALES = (0.9, 0.95, 1.0, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3)
+INSIDE_RES_M = 0.1
+MIN_INSIDE = 0.9
+MIN_COVERED = 0.7
+MIN_ALONG = 0.7
+INSIDE_TIE = 0.95
+INSIDE_ATLAS_MARGIN = 0.05
+INSIDE_ATLAS_OPEN = 0.1
+ALONG_WITHIN_M = 0.75
 
 
 # ----------------------------------------------------------- addresses
@@ -553,6 +578,14 @@ class Fit:
     """Degrees between the placed walls and the parcel's sides (`turn_between`)."""
     turned_back: float = 0.0
     """Degrees `straighten` turned the fit away from the best overlap."""
+    inside: float | None = None
+    """For a fit placed by `fit_inside`: the share of the drawing that falls inside the parcel."""
+    covered: float | None = None
+    """For a fit placed by `fit_inside`: the share of the parcel the drawing covers."""
+    along: float | None = None
+    """For a fit placed by `fit_inside`: the share of the parcel's sides the drawing's walls run along."""
+    ways: int = 1
+    """For a fit placed by `fit_inside`: how many ways round it fitted as well (the block atlas chose)."""
 
 
 def to_math(geom):
@@ -688,6 +721,150 @@ def straighten(outline_px, parcel_m, fit: Fit) -> Fit | None:
     return Fit(scale=fit.scale, angle=(fit.angle + by) % 360, dx=dx, dy=dy, iou=round(iou, 3), turn=t, turned_back=by)
 
 
+def sheet_m_per_px(long_cm: float | None, scale: float, long_px: int) -> float | None:
+    """Metres on the ground per pixel of the scan, from the paper's long side and the sheet's scale."""
+    return long_cm / 100 * scale / long_px if long_cm and long_px else None
+
+
+def rasterize(geom, x0: float, y1: float, w: int, h: int, res: float):
+    """A 0/1 float raster of a metric polygon, `res` metres a cell, top-left corner at (x0, y1)."""
+    import cv2
+    import numpy as np
+
+    img = np.zeros((h, w), np.uint8)
+    for poly in getattr(geom, "geoms", [geom]):
+        if poly.geom_type != "Polygon" or poly.is_empty:
+            continue
+        ring = lambda coords: np.array([[(x - x0) / res, (y1 - y) / res] for x, y in coords], np.int32)  # noqa: E731
+        cv2.fillPoly(img, [ring(poly.exterior.coords)], 1)
+        for hole in poly.interiors:
+            cv2.fillPoly(img, [ring(hole.coords)], 0)
+    return img.astype(np.float32)
+
+
+def best_shift(g, parcel_img, x0: float, y1: float, res: float) -> tuple[float, float, float]:
+    """Slide a placed shape over the parcel's raster to where most of it falls
+    inside: (cells inside, dx, dy). Every offset is tried at once, as a
+    correlation of the two rasters."""
+    import math
+
+    import cv2
+    import numpy as np
+
+    minx, miny, maxx, maxy = g.bounds
+    tw, th = int(math.ceil((maxx - minx) / res)) + 1, int(math.ceil((maxy - miny) / res)) + 1
+    t = rasterize(g, minx, maxy, tw, th, res)
+    H, W = parcel_img.shape
+    pad = np.zeros((H + 2 * th, W + 2 * tw), np.float32)
+    pad[th : th + H, tw : tw + W] = parcel_img
+    _, inside, _, (cx, cy) = cv2.minMaxLoc(cv2.matchTemplate(pad, t, cv2.TM_CCORR))
+    return inside, x0 + (cx - tw) * res - minx, y1 - (cy - th) * res - maxy
+
+
+def fit_inside(outline_px, parcel_m, m_per_px: float | None, built_px=None, atlas_built=None) -> Fit | None:
+    """Fit a drawing that leaves part of its parcel out (an open yard) at the sheet's own scale.
+
+    Each size in INSIDE_SCALES and each angle (every 3°, then every half
+    degree near the best of each quarter turn) is slid to where the most of it
+    falls inside the parcel, scored by the area inside less the area outside.
+
+    A house that leaves a yard out of a near-rectangular parcel often fits as
+    well turned half round, the yard at the other end. When another quarter
+    turn scores within INSIDE_TIE of the best, the block atlas's built part of
+    the parcel (`atlas_built`, metres) chooses: the way whose built part
+    (`built_px`, else the outline) overlaps it most, if by INSIDE_ATLAS_MARGIN,
+    and only when the atlas leaves at least INSIDE_ATLAS_OPEN of the parcel
+    open. Otherwise there is no telling, and None is returned.
+
+    Returns the fit with its `inside`, `covered`, `along`, `turn` and `ways`,
+    or None when there is no scale to fit at, the best size is at either end
+    of INSIDE_SCALES, or the way round cannot be told.
+    """
+    import math
+
+    from shapely.affinity import rotate, scale, translate
+
+    if outline_px is None or outline_px.is_empty or not m_per_px or parcel_m.area <= 0:
+        return None
+    base = to_math(outline_px)
+    res = INSIDE_RES_M
+    x0, y0, x1, y1 = parcel_m.bounds
+    pimg = rasterize(parcel_m, x0, y1, int(math.ceil((x1 - x0) / res)) + 1, int(math.ceil((y1 - y0) / res)) + 1, res)
+    cell = res * res
+
+    def at(k: float, angle: float):
+        g = rotate(scale(base, xfact=m_per_px * k, yfact=m_per_px * k, origin=(0, 0)), angle, origin=(0, 0))
+        inside, dx, dy = best_shift(g, pimg, x0, y1, res)
+        return 2 * inside * cell - g.area, dx, dy
+
+    coarse = {a: at(1.0, a)[0] for a in range(0, 360, 3)}
+    top = max(coarse, key=coarse.get)
+    # The best angle of each quarter turn from the best, refined.
+    ways = []
+    for quarter in range(4):
+        near = [a % 360 for a in range(top + 90 * quarter - 12, top + 90 * quarter + 13, 3)]
+        start = max(near, key=coarse.get)
+        best = None
+        for k in INSIDE_SCALES:
+            for q in range(-6, 7):
+                score, dx, dy = at(k, start + q / 2)
+                if best is None or score > best[0]:
+                    best = (score, k, (start + q / 2) % 360, dx, dy)
+        ways.append(best)
+    ways.sort(key=lambda w: -w[0])
+    if ways[0][0] <= 0:
+        return None
+    rivals = [w for w in ways if w[0] >= INSIDE_TIE * ways[0][0]]
+    chosen = ways[0]
+    if len(rivals) > 1:
+        if atlas_built is None or atlas_built.is_empty or atlas_built.area > (1 - INSIDE_ATLAS_OPEN) * parcel_m.area:
+            return None  # an atlas that leaves no yard open cannot say where the yard is
+        drawn = to_math(built_px if built_px is not None and not built_px.is_empty else outline_px)
+
+        def agreement(w):
+            _, k, angle, dx, dy = w
+            g = translate(rotate(scale(drawn, xfact=m_per_px * k, yfact=m_per_px * k, origin=(0, 0)), angle, origin=(0, 0)), dx, dy)
+            union = g.union(atlas_built).area
+            return g.intersection(atlas_built).area / union if union else 0.0
+
+        rated = sorted(((agreement(w), w) for w in rivals), key=lambda r: -r[0])
+        if rated[0][0] - rated[1][0] < INSIDE_ATLAS_MARGIN:
+            return None
+        chosen = rated[0][1]
+    _, k, angle, dx, dy = chosen
+    if k in (INSIDE_SCALES[0], INSIDE_SCALES[-1]):
+        return None
+    s = m_per_px * k
+    g = translate(rotate(scale(base, xfact=s, yfact=s, origin=(0, 0)), angle, origin=(0, 0)), dx, dy)
+    inter = g.intersection(parcel_m).area
+    sides_ = parcel_m.boundary
+    return Fit(
+        scale=s,
+        angle=angle,
+        dx=dx,
+        dy=dy,
+        iou=round(inter / g.union(parcel_m).area, 3),
+        turn=turn_between(g, parcel_m),
+        inside=round(inter / g.area, 3),
+        covered=round(inter / parcel_m.area, 3),
+        along=round(sides_.intersection(g.boundary.buffer(ALONG_WITHIN_M)).length / sides_.length, 3),
+        ways=len(rivals),
+    )
+
+
+def inside_holds(fit: Fit | None) -> bool:
+    """True when a `fit_inside` fit lies inside its parcel, fills most of it and follows its sides."""
+    return (
+        fit is not None
+        and fit.inside is not None
+        and fit.inside >= MIN_INSIDE
+        and (fit.covered or 0) >= MIN_COVERED
+        and (fit.along or 0) >= MIN_ALONG
+        and fit.turn is not None
+        and fit.turn <= MAX_TURN
+    )
+
+
 # ------------------------------------------------------------------ run
 
 def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | None = None) -> dict:
@@ -758,9 +935,22 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
             g = shape(sr.shape.__geo_interface__)
             parcels[pid] = transform(to_l93, g if g.is_valid else g.buffer(0))
 
+    # The block atlas's built parts, to tell which way round a drawing that
+    # leaves its yard out goes (`fit_inside`).
+    from rpr.sources.model3d import load_atlas
+    from shapely.strtree import STRtree
+
+    wgs_to_l93 = Transformer.from_crs(4326, 2154, always_xy=True).transform
+    atlas, _ = load_atlas(CACHE, AREAS[area]["bbox"], wgs_to_l93, log)
+    atlas_tree = STRtree(atlas)
+
+    def atlas_part(parcel):
+        near = [atlas[i] for i in atlas_tree.query(parcel)]
+        return unary_union(near).intersection(parcel) if near else None
+
     out_dir = CACHE / "plans"
     out_dir.mkdir(parents=True, exist_ok=True)
-    features, stats = [], {"no parcel match": 0, "no drawing found": 0, "poor fit": 0, "traced": 0, "image missing": 0, "wrong scale": 0, "turned": 0, "turned back": 0, "ink read in part": 0}
+    features, stats = [], {"no parcel match": 0, "no drawing found": 0, "poor fit": 0, "traced": 0, "image missing": 0, "wrong scale": 0, "turned": 0, "turned back": 0, "ink read in part": 0, "open yard": 0}
     for p in plans:
         if p.id not in matches or any(pid not in parcels for pid in matches[p.id][0]):
             stats["no parcel match"] += 1
@@ -784,7 +974,20 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
         outline = mask_polygons(prop_mask, 3.0)
         built = mask_polygons(built_mask, 2.0)
         fit = register(outline, parcels[pid])
-        if fit is None or built is None or fit.iou < MIN_IOU:
+        placed = "overlap"
+        if built is not None and drawing == SEGMENT_PINK and (fit is None or fit.iou < MIN_IOU):
+            # Perhaps an open yard left out of the drawing: try it at the sheet's own scale.
+            yard = fit_inside(
+                outline,
+                parcels[pid],
+                sheet_m_per_px(p.long_cm, p.scale, max(prop_mask.shape[:2])),
+                built,
+                atlas_part(parcels[pid]),
+            )
+            if inside_holds(yard):
+                fit, placed = yard, "inside"
+                stats["open yard"] += 1
+        if fit is None or built is None or (fit.iou < MIN_IOU and placed == "overlap"):
             stats["poor fit"] += 1
             continue
         sheet_m = fit.scale * max(prop_mask.shape[:2])
@@ -796,7 +999,8 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
             stats["poor fit"] += 1
             stats["wrong scale"] += 1
             continue
-        fit = straighten(outline, parcels[pid], fit)
+        if placed == "overlap":
+            fit = straighten(outline, parcels[pid], fit)
         if fit is None:
             stats["poor fit"] += 1
             stats["turned"] += 1
@@ -836,6 +1040,11 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
                     "scale": round(scale) if scale else None,
                     "turn": fit.turn,
                     "turned_back": fit.turned_back or None,
+                    "placed": placed,
+                    "inside": fit.inside,
+                    "covered": fit.covered,
+                    "along": fit.along,
+                    "ways": fit.ways if placed == "inside" else None,
                     "built_share": round(footprint.area / parcels[pid].area, 2),
                 },
                 "geometry": mapping(transform(l93_to_wgs, footprint)),
