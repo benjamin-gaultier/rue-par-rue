@@ -1,16 +1,19 @@
 /**
- * Photo scenes: a posed photograph painted onto the 3D model.
+ * Photo scenes: the 3D model dressed from a posed photograph.
  *
- * A slide projector stands where the photographer stood and throws the
- * picture onto the model's walls, roofs and ground. Seen from that place the
- * model looks like the photograph; walk a few steps and the streets keep the
- * photograph's light and wear, until you reach a wall the camera did not see.
+ * In the years around a photograph whose camera is known (`dress.years` in
+ * data/3d/scenes/index.json, made by `python -m rpr scenes`), every surface
+ * of the model takes its colour from that one photograph, and you can walk
+ * anywhere in it. What the camera saw takes the photograph itself; the
+ * cathedral's far side takes the photograph of its near side, mirrored; every
+ * other surface takes patches cut from the photograph and relit by its sun
+ * (dressshaders.ts). No picture is laid over the view, and nothing is drawn
+ * that the photograph does not hold: no generative model.
  *
- * Nothing new is drawn. A surface takes the photograph's colour only where
- * the camera saw it (a depth map rendered from the photo's camera), where
- * the picture is not sky, leaves or a museum's label (masks made by
- * `python -m rpr scenes`), and where it does not face the camera edge on.
- * Everywhere else the model shows as it always does.
+ * Whether the camera saw a surface comes from a depth map drawn from the
+ * photo's camera, of what stands that year. The dressing swaps the materials
+ * of the model's own meshes (no extra draw calls) and puts them back outside
+ * the photograph's years.
  *
  * The pictures are same-origin copies in data/3d/scenes/: a WebGL texture
  * needs CORS, which the archives do not send.
@@ -18,10 +21,9 @@
 
 import * as THREE from 'three'
 import type { Camera } from './photos'
+import { DRESS_FAMILIES, type DressFamily, dressFragment, dressVertex, FAR, NEAR, SWATCH_NAMES } from './dressshaders'
 
-/** Near and far planes of the projector, metres. */
-export const NEAR = 0.3
-export const FAR = 2500
+export { FAR, NEAR }
 
 const rad = (d: number) => (d * Math.PI) / 180
 
@@ -57,26 +59,20 @@ export function photoMatrices(c: Pick<Camera, 'bearing' | 'pitch' | 'roll' | 'hf
   return { world, view, proj, viewProj: proj.clone().multiply(view) }
 }
 
-const aliveGlsl = /* glsl */ `
-uniform float u_year;
-attribute vec4 a_life;
-bool alive() {
-  return u_year >= a_life.x && u_year < a_life.y && !(u_year >= a_life.z && u_year < a_life.w);
-}
-`
-
 /**
  * Distance seen from the photo's camera, of what stands that year. It is
  * packed into the three bytes of an ordinary colour target (a share of FAR,
  * to about a millimetre): depth textures read back as zero on some devices.
  */
 export const depthVertex = /* glsl */ `
-${aliveGlsl}
+uniform float u_year;
+attribute vec4 a_life;
 varying float v_dist;
 void main() {
+  bool alive = u_year >= a_life.x && u_year < a_life.y && !(u_year >= a_life.z && u_year < a_life.w);
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   v_dist = -mv.z;
-  gl_Position = alive() ? projectionMatrix * mv : vec4(0.0, 0.0, 2.0, 1.0);
+  gl_Position = alive ? projectionMatrix * mv : vec4(0.0, 0.0, 2.0, 1.0);
 }
 `
 export const depthFragment = /* glsl */ `
@@ -89,54 +85,7 @@ void main() {
 }
 `
 
-export const paintVertex = /* glsl */ `
-${aliveGlsl}
-varying vec3 v_world;
-varying vec3 v_normal;
-void main() {
-  vec4 w = modelMatrix * vec4(position, 1.0);
-  v_world = w.xyz;
-  v_normal = mat3(modelMatrix) * normal;
-  gl_Position = alive() ? projectionMatrix * modelViewMatrix * vec4(position, 1.0) : vec4(0.0, 0.0, 2.0, 1.0);
-}
-`
-
-/**
- * Kept short and branch-light for Direct3D's shader compiler (CLAUDE.md):
- * one projection, three texture reads, no loops.
- */
-export const paintFragment = /* glsl */ `
-uniform sampler2D u_photo;
-uniform sampler2D u_mask;
-uniform sampler2D u_depth;
-uniform mat4 u_photoMatrix;
-uniform vec3 u_eye;
-uniform float u_opacity;
-varying vec3 v_world;
-varying vec3 v_normal;
-float metres(vec3 e) {
-  return dot(e, vec3(1.0, 1.0 / 255.0, 1.0 / 65025.0)) * ${FAR.toFixed(1)};
-}
-void main() {
-  vec4 c = u_photoMatrix * vec4(v_world, 1.0);
-  if (c.w < ${NEAR.toFixed(2)}) discard;
-  vec2 uv = c.xy / c.w * 0.5 + 0.5;
-  float inside = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
-  if (inside < 0.0) discard;
-  // Seen by the camera: no nearer surface in its depth map (bias grows with distance).
-  if (c.w > metres(texture2D(u_depth, uv).rgb) + 0.3 + 0.012 * c.w) discard;
-  vec3 m = texture2D(u_mask, uv).rgb;
-  if (max(m.r, max(m.g, m.b)) > 0.5) discard;
-  vec3 n = normalize(v_normal);
-  float facing = abs(dot(n, normalize(u_eye - v_world)));
-  // Ground keeps the picture at any angle; a wall seen edge on would smear it.
-  float a = abs(n.z) > 0.9 ? 1.0 : smoothstep(0.06, 0.22, facing);
-  a *= smoothstep(0.0, 0.015, inside) * u_opacity;
-  gl_FragColor = vec4(texture2D(u_photo, uv).rgb, a);
-}
-`
-
-/** True for meshes the photograph can be painted on: plain (not instanced) model geometry with years and normals. */
+/** True for meshes that hide one another from the photo's camera: plain (not instanced) model geometry with years and normals. */
 export function paintable(mesh: THREE.Mesh): boolean {
   const g = mesh.geometry
   const m = mesh.material as THREE.Material
@@ -145,147 +94,249 @@ export function paintable(mesh: THREE.Mesh): boolean {
   return m.name !== 'water' && m.depthWrite !== false
 }
 
-export interface PhotoScene {
-  id: string
-  camera: Camera
-  /** Local metres of the camera on the ground (z is added from camera.height). */
-  at: [number, number]
-  image: string
-  mask: string
-  aspect: number
+/** Which dressing shader a mesh of the model takes, by its material's name (city3d.ts, landmarks.ts). */
+const FAMILY_OF: Record<string, DressFamily> = {
+  ground: 'ground',
+  lawns: 'lawn',
+  walls: 'facade',
+  facades: 'facade',
+  details: 'facade',
+  'walls-institutions': 'facade',
+  'walls-landmarks': 'stone',
+  'landmarks-2': 'stone',
+  'walls-bridges': 'bridge',
+  roofs: 'roof',
+  'landmarks-3': 'roof'
 }
 
 /**
- * Paints one photograph onto a set of meshes. Owned by City3D: it calls
- * `depthPass` before its frame when `needsDepth` and `paint` after it.
+ * The dressing family of a mesh, or undefined to leave it as it is (water,
+ * trees, vehicles, street furniture, statues). The pavements (streets.ts)
+ * have no name: an unnamed mesh drawn with the ground takes the ground's.
  */
-export class PhotoProjector {
-  readonly paintScene = new THREE.Scene()
+export function dressFamily(mesh: THREE.Mesh): DressFamily | undefined {
+  if (!paintable(mesh)) return undefined
+  const name = (mesh.material as THREE.Material).name
+  if (name) return FAMILY_OF[name]
+  return mesh.renderOrder < 2 ? 'ground' : undefined
+}
+
+/** One patch of a photograph (scenes.py `dress`). */
+export interface Swatch {
+  image: string
+  tile_w: number
+  tile_h: number
+  z0: number
+  once_up: boolean
+  shade: number
+}
+
+/** How a photograph dresses the model: index.json `dress` (pipeline/rpr/sources/scenes.py). */
+export interface DressData {
+  years: [number, number]
+  /** Unit vector toward the photo's sun, x east, y north, z up. */
+  sun: [number, number, number]
+  haze: [number, number, number] | null
+  lawn: [number, number, number] | null
+  mirror?: { through: [number, number]; bearing: number; along: [number, number]; across: [number, number] }
+  swatches: Partial<Record<(typeof SWATCH_NAMES)[number], Swatch>>
+}
+
+/** A photograph that dresses the model, with its pictures' URLs. */
+export interface Dressing {
+  id: string
+  camera: Camera
+  image: string
+  mask: string
+  /** URL prefix of its patches. */
+  base: string
+  /** Width / height of the picture. */
+  aspect: number
+  dress: DressData
+}
+
+/** The dressing for a year: the photograph whose years hold it (the nearest in time if two do). */
+export function dressingFor(list: Dressing[], year: number): Dressing | undefined {
+  let best: Dressing | undefined
+  let bestD = Infinity
+  for (const d of list) {
+    const [a, b] = d.dress.years
+    if (year < a || year > b) continue
+    const dist = Math.abs(year - (a + b) / 2)
+    if (dist < bestD) [best, bestD] = [d, dist]
+  }
+  return best
+}
+
+/** True when a dressing has every patch its shaders read. */
+export function complete(d: DressData): boolean {
+  return SWATCH_NAMES.every((n) => d.swatches[n])
+}
+
+/**
+ * How a patch is laid upward: 0 tiles; 1 read once from the street up, then
+ * its upper storeys repeat (a facade); 2 read once from its own height, its
+ * ends stretched (the belfry, cut from one tower).
+ */
+export function swatchMode(s: Swatch): number {
+  return !s.once_up ? 0 : s.z0 > 0 ? 2 : 1
+}
+
+/**
+ * Dresses the model from one photograph at a time. Owned by City3D: it calls
+ * `depthPass` before a frame when `needsDepth`.
+ */
+export class PhotoDressing {
   private depthScene = new THREE.Scene()
   private cam = new THREE.Camera()
   private target?: THREE.WebGLRenderTarget
-  private photo?: THREE.Texture
-  private mask?: THREE.Texture
-  private loading = 0
+  private textures: THREE.Texture[] = []
+  private materials = new Map<DressFamily, THREE.ShaderMaterial>()
+  private swapped: { mesh: THREE.Mesh; own: THREE.Material }[] = []
   private depthMaterial: THREE.ShaderMaterial
-  private paintMaterial: THREE.ShaderMaterial
-  scene?: PhotoScene
-  /** True when the depth map must be drawn again (new photo, camera or year). */
+  private loading = 0
+  private uniforms: Record<string, THREE.IUniform>
+  /** The photograph dressing the model, once its pictures are loaded. */
+  dressing?: Dressing
+  /** True when the depth map must be drawn again (new photograph or year). */
   needsDepth = false
-  /** True once both pictures are loaded and the depth map is drawn. */
-  ready = false
 
-  constructor(year: THREE.IUniform<number>) {
-    this.depthMaterial = new THREE.ShaderMaterial({ name: 'photo-depth', vertexShader: depthVertex, fragmentShader: depthFragment, uniforms: { u_year: year }, side: THREE.DoubleSide })
-    this.paintMaterial = new THREE.ShaderMaterial({
-      name: 'photo-paint',
-      vertexShader: paintVertex,
-      fragmentShader: paintFragment,
-      uniforms: {
-        u_year: year,
-        u_photo: { value: null },
-        u_mask: { value: null },
-        u_depth: { value: null },
-        u_photoMatrix: { value: new THREE.Matrix4() },
-        u_eye: { value: new THREE.Vector3() },
-        u_opacity: { value: 1 }
-      },
-      side: THREE.DoubleSide,
-      transparent: true,
-      depthWrite: false,
-      depthFunc: THREE.LessEqualDepth,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -2
-    })
+  /**
+   * `city`: the uniforms shared by the city's meshes (year, camera, ground box).
+   * `project`: local metres for [lon, lat].
+   */
+  constructor(
+    city: Record<string, THREE.IUniform>,
+    private project: (lonlat: number[]) => [number, number]
+  ) {
+    this.depthMaterial = new THREE.ShaderMaterial({ name: 'photo-depth', vertexShader: depthVertex, fragmentShader: depthFragment, uniforms: { u_year: city.u_year }, side: THREE.DoubleSide })
     this.cam.matrixAutoUpdate = false
-  }
-
-  /** Paint on these meshes (their geometry is shared, not copied). */
-  setMeshes(meshes: THREE.Mesh[]) {
-    this.paintScene.clear()
-    this.depthScene.clear()
-    for (const src of meshes.filter(paintable)) {
-      for (const [scene, material] of [
-        [this.paintScene, this.paintMaterial],
-        [this.depthScene, this.depthMaterial]
-      ] as const) {
-        const m = new THREE.Mesh(src.geometry, material)
-        m.matrixAutoUpdate = false
-        m.matrix.copy(src.matrixWorld)
-        m.frustumCulled = false
-        scene.add(m)
-      }
+    this.uniforms = {
+      ...city,
+      u_photo: { value: null },
+      u_mask: { value: null },
+      u_depth: { value: null },
+      u_photoMatrix: { value: new THREE.Matrix4() },
+      u_eye: { value: new THREE.Vector3() },
+      u_light: { value: new THREE.Vector3(0, 0, 1) },
+      u_haze: { value: new THREE.Color(0.8, 0.8, 0.8) },
+      u_lawn: { value: new THREE.Color(0.27, 0.28, 0.22) },
+      u_mirror: { value: new THREE.Vector4() },
+      u_mirrorBox: { value: new THREE.Vector4(1, -1, 1, -1) },
+      u_sw: { value: SWATCH_NAMES.map(() => new THREE.Vector4(1, 1, 0, 1)) },
+      u_swMode: { value: SWATCH_NAMES.map(() => 0) },
+      u_swFacade: { value: null },
+      u_swStone: { value: null },
+      u_swTower: { value: null },
+      u_swRoof: { value: null },
+      u_swQuai: { value: null },
+      u_swGround: { value: null }
     }
-    this.needsDepth = true
   }
 
+  /** How many meshes wear the dressing. */
   get meshCount(): number {
-    return this.paintScene.children.length
+    return this.swapped.length
   }
 
-  /** Show a photograph, or none. Resolves when its pictures are loaded. */
-  async set(scene: PhotoScene | undefined, onLoad: () => void): Promise<void> {
+  /**
+   * Dress `meshes` (their world matrices up to date) from a photograph, or
+   * undress them. Resolves when the pictures are loaded and the materials swapped.
+   */
+  async set(d: Dressing | undefined, meshes: THREE.Mesh[]): Promise<void> {
     const token = ++this.loading
-    this.ready = false
-    this.scene = scene
-    this.photo?.dispose()
-    this.mask?.dispose()
-    this.photo = this.mask = undefined
-    if (!scene) return
+    this.clear()
+    if (!d || !complete(d.dress)) return
     const loader = new THREE.TextureLoader()
-    const [photo, mask] = await Promise.all([loader.loadAsync(scene.image), loader.loadAsync(scene.mask)])
+    const swatches = SWATCH_NAMES.map((n) => d.dress.swatches[n]!)
+    const pictures = await Promise.all([d.image, d.mask, ...swatches.map((s) => d.base + s.image)].map((url) => loader.loadAsync(url)))
     if (token !== this.loading) {
-      photo.dispose()
-      mask.dispose()
+      for (const t of pictures) t.dispose()
       return
     }
-    photo.colorSpace = THREE.NoColorSpace // the shaders work in the picture's own values, as the walls do
-    for (const t of [photo, mask]) {
-      t.generateMipmaps = false
-      t.minFilter = THREE.LinearFilter
-      t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping
+    for (const [i, t] of pictures.entries()) {
+      t.colorSpace = THREE.NoColorSpace // the shaders work in the picture's own values, as the walls do
+      if (i < 2) {
+        t.generateMipmaps = false
+        t.minFilter = THREE.LinearFilter
+        t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping
+      } else {
+        t.wrapS = t.wrapT = THREE.RepeatWrapping
+        t.anisotropy = 8
+      }
     }
-    this.photo = photo
-    this.mask = mask
-    const u = this.paintMaterial.uniforms
+    this.textures = pictures
+    const u = this.uniforms
+    const [photo, mask, ...sw] = pictures
     u.u_photo.value = photo
     u.u_mask.value = mask
-    this.setCamera(scene.camera)
-    onLoad()
-  }
-
-  /** Move the projector (adjust mode moves the camera while you watch). */
-  setCamera(camera: Camera) {
-    if (!this.scene) return
-    this.scene.camera = camera
-    const eye = new THREE.Vector3(this.scene.at[0], this.scene.at[1], camera.height)
-    const { world, proj, viewProj } = photoMatrices(camera, eye, this.scene.aspect)
+    for (const [i, name] of SWATCH_NAMES.entries()) {
+      const s = swatches[i]
+      u[`u_sw${name[0].toUpperCase()}${name.slice(1)}`].value = sw[i]
+      ;(u.u_sw.value as THREE.Vector4[])[i].set(s.tile_w, s.tile_h, s.z0, s.shade)
+      ;(u.u_swMode.value as number[])[i] = swatchMode(s)
+    }
+    u.u_light.value.set(...d.dress.sun).normalize()
+    if (d.dress.haze) u.u_haze.value.setRGB(...d.dress.haze)
+    if (d.dress.lawn) u.u_lawn.value.setRGB(...d.dress.lawn)
+    const m = d.dress.mirror
+    if (m) {
+      const [x, y] = this.project(m.through)
+      u.u_mirror.value.set(x, y, Math.sin(rad(m.bearing)), Math.cos(rad(m.bearing)))
+      u.u_mirrorBox.value.set(m.along[0], m.along[1], m.across[0], m.across[1])
+    } else u.u_mirrorBox.value.set(1, -1, 1, -1)
+    const [ex, ey] = this.project([d.camera.lon, d.camera.lat])
+    const eye = new THREE.Vector3(ex, ey, d.camera.height)
+    const { world, proj, viewProj } = photoMatrices(d.camera, eye, d.aspect)
     this.cam.matrix.copy(world)
     this.cam.projectionMatrix.copy(proj)
     this.cam.projectionMatrixInverse.copy(proj).invert()
-    this.paintMaterial.uniforms.u_photoMatrix.value.copy(viewProj)
-    this.paintMaterial.uniforms.u_eye.value.copy(eye)
+    u.u_photoMatrix.value.copy(viewProj)
+    u.u_eye.value.copy(eye)
+    for (const src of meshes.filter(paintable)) {
+      const proxy = new THREE.Mesh(src.geometry, this.depthMaterial)
+      proxy.matrixAutoUpdate = false
+      proxy.matrix.copy(src.matrixWorld)
+      proxy.frustumCulled = false
+      this.depthScene.add(proxy)
+      const family = dressFamily(src)
+      if (!family) continue
+      this.swapped.push({ mesh: src, own: src.material as THREE.Material })
+      src.material = this.material(family)
+    }
+    this.dressing = d
     this.needsDepth = true
   }
 
-  set opacity(v: number) {
-    this.paintMaterial.uniforms.u_opacity.value = v
+  private material(family: DressFamily): THREE.ShaderMaterial {
+    let m = this.materials.get(family)
+    if (!m) {
+      m = new THREE.ShaderMaterial({ name: `dress-${family}`, vertexShader: dressVertex, fragmentShader: dressFragment(family), uniforms: this.uniforms, side: THREE.DoubleSide, transparent: true })
+      this.materials.set(family, m)
+    }
+    return m
   }
 
-  get opacity(): number {
-    return this.paintMaterial.uniforms.u_opacity.value
+  /** Give every mesh back its own material and forget the photograph. */
+  clear() {
+    for (const { mesh, own } of this.swapped) mesh.material = own
+    this.swapped = []
+    this.depthScene.clear()
+    for (const t of this.textures) t.dispose()
+    this.textures = []
+    this.dressing = undefined
+    this.needsDepth = false
   }
 
   /** Draw the depth map from the photo's camera. Leaves the renderer drawing to the canvas again. */
   depthPass(renderer: THREE.WebGLRenderer) {
-    if (!this.scene || !this.photo) return
+    if (!this.dressing) return
     const w = 1024
-    const h = Math.max(64, Math.round(w / this.scene.aspect))
+    const h = Math.max(64, Math.round(w / this.dressing.aspect))
     if (!this.target || this.target.width !== w || this.target.height !== h) {
       this.target?.dispose()
       this.target = new THREE.WebGLRenderTarget(w, h, { depthBuffer: true, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false })
-      this.paintMaterial.uniforms.u_depth.value = this.target.texture
+      this.uniforms.u_depth.value = this.target.texture
     }
     this.cam.updateMatrixWorld(true)
     renderer.setRenderTarget(this.target)
@@ -297,20 +348,16 @@ export class PhotoProjector {
     renderer.render(this.depthScene, this.cam)
     renderer.setRenderTarget(null)
     this.needsDepth = false
-    this.ready = true
-  }
-
-  /** True when there is something to paint this frame. */
-  get active(): boolean {
-    return this.ready && !!this.scene && this.opacity > 0
   }
 
   dispose() {
     this.loading++
-    this.photo?.dispose()
-    this.mask?.dispose()
+    this.clear()
     this.target?.dispose()
     this.depthMaterial.dispose()
-    this.paintMaterial.dispose()
+    for (const m of this.materials.values()) m.dispose()
   }
 }
+
+/** Every family's shader, for the compile checks (tools/fxc). */
+export const DRESS_SHADERS = DRESS_FAMILIES.map((f) => ({ name: `dress-${f}`, vertexShader: dressVertex, fragmentShader: dressFragment(f) }))

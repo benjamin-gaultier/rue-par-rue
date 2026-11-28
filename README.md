@@ -172,7 +172,7 @@ Time, from `node tools/baseline/measure.mjs`. "Draw" is one frame drawn and fini
 - Draw times move by a millisecond or two from run to run. Frames were painted every 20 ms in every run, the refresh interval of this PC's screen: none was late. The detailed layer makes 33 or 34 draw calls.
 - No real phone has been measured yet.
 
-On Windows, Chrome compiles every shader with Direct3D's FXC compiler before the first 3D frame. `python -I tools/fxc/check.py` (on a Windows PC, see [tools/fxc/README.md](tools/fxc/README.md)) compiles all 21 fragment shaders the app draws the same way, on a 1 MB stack, and fails when one takes more than 5 seconds. On 2026-11-21 (AMD Ryzen 7 5700X, d3dcompiler_47 10.0.26100.9711) the first 19 took 8.6 s in all, with no stack overflow; the two that paint a photo on the model, added on 2026-11-28, take 0.01 s together:
+On Windows, Chrome compiles every shader with Direct3D's FXC compiler before the first 3D frame. `python -I tools/fxc/check.py` (on a Windows PC, see [tools/fxc/README.md](tools/fxc/README.md)) compiles all 26 fragment shaders the app draws the same way, on a 1 MB stack, and fails when one takes more than 5 seconds. On 2026-11-21 (AMD Ryzen 7 5700X, d3dcompiler_47 10.0.26100.9711) the first 19 took 8.6 s in all, with no stack overflow. The six that dress the model from a photograph, added on 2026-11-28, take 0.85 s together (the bridge's, the slowest, 0.58 s); they are compiled only when a dressed year is first shown:
 
 | Shader | HLSL kB | Compile s | Instruction slots |
 | --- | ---: | ---: | ---: |
@@ -185,6 +185,8 @@ On Windows, Chrome compiles every shader with Direct3D's FXC compiler before the
 | decal | 11 | 0.15 | 757 |
 | roofs | 18 | 0.15 | 703 |
 | the 11 others | 1–6 each | 0.35 in all | 21–361 each |
+| dress-bridge | 28 | 0.58 | 1,368 |
+| the 5 other dress shaders | 5–12 each | 0.27 in all | 86–417 each |
 
 The wall shader with every family in one program, as it was before it was split, takes 4.72 s and 6,236 slots; the app no longer draws it.
 
@@ -279,13 +281,27 @@ In the 3D view the archive photographs stand as picture frames where they were t
 
 WebGL can only draw images served with CORS headers. Albert-Kahn images load from the museum's portal; Paris Musées images come from small same-origin thumbnails (`python -m rpr thumbs --area cite`, 1,068 images, 7.6 MB, CC0).
 
-#### Photos painted on the model
+#### Standing where the photographer stood
 
-A photo whose camera has been lined up against the model opens where it was taken: the model seen from the photographer's place, under the photo, with a slider between them. When that camera was placed with a confidence of 0.5 or more and the photo is cleared for reuse, the model is also **painted with the photo**. The photo is thrown onto the walls and the ground from the camera, like a slide from a projector. **Walk into the picture** lets you walk away from that spot with the paint still on; the walk bar says the model is painted and **Take it off** removes it. Changing the year or leaving the walk takes it off too, since the photo belongs to its own year.
+A photo whose camera has been lined up against the model opens where it was taken: the model seen from the photographer's place, under the photo, with a slider between them.
 
-`python -m rpr scenes` prepares these photos (no generative model, only numpy and Pillow): each is cut to its camera's crop, and a mask marks what must not be painted. The sky is found as light, smooth areas joined to the top of the picture; leaves as green areas (in colour photos) with their dark shade, leaving out green that lies wholly in the bottom fifth (shade or moss on the ground); museum labels as boxes set by hand in `pipeline/scenes.json`. On Kahn's autochrome of Notre-Dame from the quai (A 13 559) the sky is 37% of the picture and the leaves 14%. Two photos have a scene, 0.27 MB in all, in `web/public/data/3d/scenes/`.
+#### The model dressed from a photograph
 
-Walls the camera did not see, and those hidden behind others, keep the model's colours. Where the model's walls differ from the real ones (a house the model lacks, today's trees standing in 1914), the picture slips onto the wrong wall, and the app says so. While a photo is painted the model is drawn twice: 13 more draw calls a frame (40 to 53 in the view measured) and 0.4 M more triangles. A depth pass from the photo's camera, 13 draw calls, runs only when the photo, its camera or the year changes.
+From 1909 to 1919 the 3D model is dressed from one photograph: Stéphane Passet's autochrome of Notre-Dame from the quai, 1914 (Musée départemental Albert-Kahn, A 13 559). In those years the walls, roofs and streets take no other colour, and no picture is laid over the view: you walk in the model and it carries the photograph's colours wherever you go.
+
+- **What the camera saw takes the photo**, thrown from where it was taken like a slide from a projector. A depth pass from the photo's camera keeps it off the walls hidden behind others, and a wall seen edge-on from the camera fades out.
+- **Notre-Dame's far side takes its near side, mirrored** across the cathedral's axis. Mirrored across that axis, the APUR footprint matches itself to 0.7 m (median), so the buttresses and windows of the north side fall where those of the south side are. The patch is relit for the side it lands on.
+- **Every other wall, roof and street takes patches cut from the photo**: the houses of the quai for houses, the chapels of the south side for stone, the south tower's belfry above 44 m, the nave's lead roof for roofs, the quai wall for quays and bridges, the parvis for the ground. Each patch is mirrored into a tile that repeats without seams, and sized in metres from its distance to the camera in the model. A house reads its patch once from the street up, then repeats the upper storeys; each wall shifts it by its own amount, so a street does not repeat one house.
+- **The photo's light.** A patch is divided by how lit its own surface was under the photo's sun (bearing 222°, 45° high, read from which faces are lit in the photo) and multiplied by how lit the surface it lands on is.
+- **Haze.** Seen from further away than the photographer stood, a surface takes the colour of the photo's sky near the horizon, by the extra distance.
+
+Trees, water, vehicles, street furniture and statues keep the model's own colours, and today's trees still stand in 1914. The walk bar and the 3D banner say the model is dressed from one photograph, with the photo's credit.
+
+`python -m rpr scenes` prepares this from the photograph alone (no generative model, only numpy and Pillow). Each photo whose camera was placed with a confidence of 0.5 or more and that is cleared for reuse is cut to its camera's crop, and a mask marks what must not be thrown onto the model. The sky is found as light, smooth areas joined to the top of the picture; leaves as green areas (in colour photos) with their dark shade, leaving out green that lies wholly in the bottom fifth (shade or moss on the ground); museum labels as boxes set by hand. On A 13 559 the sky is 37% of the picture and the leaves 14%. `pipeline/scenes.json` holds the rest, set by hand: the years a photo dresses (five years either side of it, a rule), the sun, the cathedral's axis and the box around it, and where each patch is cut, with the bearing of the surface it was cut from. Two photos have a scene, one of them dressing the model: 0.32 MB in all in `web/public/data/3d/scenes/`, of which 50 kB for the six patches.
+
+Where the model's walls differ from the real ones (a house the model lacks, today's trees), the photo slips onto the wrong wall.
+
+**Cost.** In the dressed years the model's meshes swap their materials for six dressing shaders (one per kind of surface: ground, lawn, house, stone, roof, bridge), so nothing is drawn twice: `rpr.measure()` counts 40 draw calls a frame in 1914 as in 1908. Drawing a frame took a median 6.9 ms above the island and 3.5 ms in the street in 1914, against 5.0 and 1.7 ms in 1908 (RTX 3070 through Direct3D, 1280 × 660 at 1.5×, measured with the browser in the background, so take these as rough). A depth pass from the photo's camera, 13 draw calls, runs only when the year or the photo changes.
 
 #### 3D photos (AI depth)
 
@@ -405,14 +421,15 @@ For Paris Musées, create a free token at <https://apicollections.parismusees.pa
 5. **Phase 5, Paris around 1920 from its photographs** (planned): 6,331 of the 7,305 dated photographs were taken between 1900 and 1929, 1,270 of them around the Île de la Cité, and most buildings of those years still stand. The plan, one street of the Cité first:
    - give each photo of the era a full camera pose (position, bearing, pitch, field of view), by hand against the 3D model or by matching Panoramax pictures;
    - lay each posed photo on the walls it shows, as their facade for 1900–1929;
-   - generate the walls no photo shows from the photos of the same street, in the pipeline, recording the photos and the model used;
-   - say on each building's card whether a wall is a photo, generated from photos, or drawn by rule.
+   - lay the walls no photo shows with patches cut from the photos of the same street, in the pipeline, recording the photos they come from (no generative image model);
+   - say on each building's card whether a wall is a photo, patches of photos, or drawn by rule.
 
    The work is in `agents/backlog/era1920-*.md`.
 
    Done so far:
    - **The camera record.** A photo can carry a full camera in `photos.geojson`, as flat `camera_*` properties: where it stood, its height above the ground, bearing, pitch, roll, horizontal field of view, how it was solved (`manual` or `matched`), a confidence and, when it was solved from points, the reprojection error. It is separate from the heading, which is a bearing alone and may be worked out from a street outline: a camera is solved or absent. `manifest.json` counts the photos that have one (`photos.cameras`): 0 today, 0 of them in 1900–1929.
    - **Full-size images.** `python -m rpr eraimages --area cite` (needs `pip install -e ".[vision]"`) fetches the largest image each archive serves without an account for the photos around the Cité dated within three years inside 1900–1929: 844 images, 317 MB, in `pipeline/cache/era1920/` (not committed). The 526 Albert-Kahn autochromes cleared for reuse come at 800 px on the long side, saved as served; 34 not cleared are never downloaded. The 318 Paris Musées prints come from each work's IIIF manifest at about 2,160 px (871 to 2,950), and 77 of them are cut out of their mount. The index beside the images keeps each photo's licence and credit. Known limits: the Albert-Kahn files show the plate's dark edge and the museum's logo in the bottom-left corner, and some Paris Musées scans keep a thin strip of card; both must be masked before a photo becomes a wall (`agents/backlog/era1920-image-borders.md`).
+   - **The model dressed from one photograph** (1909–1919): Kahn's autochrome of Notre-Dame from the quai gives the whole model its colours, from the photo where it was taken, mirrored on the cathedral's far side and as patches everywhere else (see "The model dressed from a photograph" above). Next: cut-outs of the photo's trees in place of today's, and the photo's sky.
 
 ## Licences
 

@@ -9,9 +9,8 @@
  *
  * The photograph is a plain <img> above the map, as in the then-and-now
  * viewer: Paris Musées sends no CORS headers, so it cannot be a WebGL texture.
- * Where the pipeline made a same-origin copy (a photo scene), the model is
- * also painted with the photograph from its camera (photoscene.ts), and you
- * can walk into the picture.
+ * (The model dressed from a photograph, photoscene.ts, uses the pipeline's
+ * same-origin copies.)
  * It only works for photos with a full camera (`cameraOf`); see
  * pipeline/rpr/cameras.py for how a camera is placed.
  */
@@ -20,6 +19,7 @@ import type { Map as MapLibreMap } from 'maplibre-gl'
 import { type Camera, cameraLabel, dateLabel, type PhotoProps } from './photos'
 import { EYE_HEIGHT, offset, type Walker, type WalkView } from './walk'
 import { el } from './ui'
+import type { DressData } from './photoscene'
 
 /** MapLibre's own vertical field of view, degrees. */
 export const DEFAULT_VFOV = 36.87
@@ -101,6 +101,8 @@ export interface SceneEntry {
   sky: number
   leaves: number
   covered: number
+  /** How the photograph dresses the model in its years (photoscene.ts), if it does. */
+  dress?: DressData
 }
 
 export type SceneIndex = Record<string, SceneEntry>
@@ -155,9 +157,9 @@ export function poseEntry(id: string, c: Camera, date: string): string {
   )
 }
 
-/** Said in the card when the model is painted with the photograph. */
-export const PAINTED_NOTE =
-  'The model is painted with this photograph, thrown from where it was taken. Sky, leaves and labels are left out, and walls the camera did not see keep the model’s colours. Where the model’s walls differ from the real ones, the picture slips.'
+/** Said in the 3D banner while a photograph dresses the model (`who`: its photographer and date). */
+export const DRESS_NOTE = (from: number, to: number, who: string) =>
+  `From ${from} to ${to} the model is dressed from one photograph (${who}): no other colour is used. What the camera saw takes the photograph, from where it was taken; Notre-Dame’s far side takes its near side, mirrored; every other wall, roof and street takes patches cut from the photograph. Trees and the river keep the model’s own.`
 
 export interface StandInOptions {
   map: MapLibreMap
@@ -168,17 +170,12 @@ export interface StandInOptions {
   year: number
   /** Show the controls that move the camera and copy the pose. */
   adjust?: boolean
-  /** The model is painted with this photograph (photoscene.ts): say so, and offer to walk into it. */
-  painted?: boolean
-  /** The camera changed (adjust mode). */
-  onCamera?: (c: Camera) => void
-  /** `walkIn`: the walker leaves by walking into the picture, which stays painted on the model. */
-  onClose: (how: { walkIn: boolean }) => void
+  onClose: () => void
 }
 
 export interface StandIn {
-  /** Move back to the walk's eye and remove the photograph (`walkIn`: keep it painted on the model). */
-  close(walkIn?: boolean): Promise<void>
+  /** Move back to the walk's eye and remove the photograph. */
+  close(): Promise<void>
   /** Remove everything at once (the walk is ending). */
   dispose(): void
   /** Change part of the camera (adjust mode and tests). */
@@ -197,7 +194,6 @@ export function openStandIn(root: HTMLElement, o: StandInOptions): StandIn {
   let fade = 1
   let closing = false
   let disposed = false
-  let walkIn = false
   const startView = walker.view
   const startFov = map.getVerticalFieldOfView()
   walker.held = true
@@ -207,22 +203,20 @@ export function openStandIn(root: HTMLElement, o: StandInOptions): StandIn {
   const frame = el('div', { class: 'si-frame' }, [img])
   const slider = el('input', { type: 'range', id: 'si-fade', min: '0', max: '100', value: '100', 'aria-label': 'Balance between the 3D model and the photograph' })
   const leave = el('button', { class: 'tb-btn si-leave', type: 'button', text: 'Leave the photograph' })
-  const walkInto = o.painted ? el('button', { class: 'tb-btn si-walk', type: 'button', text: 'Walk into the picture' }) : null
   const status = el('p', { class: 'si-status', role: 'status' })
   const credit = [photo.credit, photo.license].filter(Boolean).join(' · ')
   const card = el('section', { class: 'si-card', 'aria-label': 'Standing in the photograph' }, [
     el('span', { class: 'si-eyebrow', text: [dateLabel(photo), photo.creator].filter(Boolean).join(' · ') }),
     el('strong', { class: 'si-title', text: photo.title }),
-    el('label', { class: 'si-fade', for: 'si-fade' }, [el('span', { text: o.painted ? 'Painted model' : `Model of ${o.year}` }), slider, el('span', { text: 'Photograph' })]),
+    el('label', { class: 'si-fade', for: 'si-fade' }, [el('span', { text: `Model of ${o.year}` }), slider, el('span', { text: 'Photograph' })]),
     el('p', { class: 'si-how', text: cameraLabel(cam, o.year) }),
-    o.painted ? el('p', { class: 'si-how si-painted', text: PAINTED_NOTE }) : null,
     status,
     el('div', { class: 'si-foot' }, [
       el('p', { class: 'si-credit' }, [
         el('span', { text: credit }),
         photo.url ? el('a', { href: photo.url, target: '_blank', rel: 'noopener', text: 'Archive record' }) : null
       ]),
-      el('div', { class: 'si-buttons' }, [walkInto, leave])
+      el('div', { class: 'si-buttons' }, [leave])
     ])
   ])
   const box = el('div', { class: 'si' }, [frame, card])
@@ -317,13 +311,11 @@ export function openStandIn(root: HTMLElement, o: StandInOptions): StandIn {
       if (c.crop && img.naturalWidth) aspect = pictureAspect(img.naturalWidth, img.naturalHeight, cam.crop)
       settle()
       readout?.()
-      o.onCamera?.({ ...cam })
     },
     fade: setFade,
-    async close(into = false) {
+    async close() {
       if (closing) return
       closing = true
-      walkIn = into
       await ready
       if (disposed) return
       box.classList.remove('is-in')
@@ -342,7 +334,7 @@ export function openStandIn(root: HTMLElement, o: StandInOptions): StandIn {
       map.setVerticalFieldOfView(DEFAULT_VFOV)
       root.replaceChildren()
       root.hidden = true
-      o.onClose({ walkIn })
+      o.onClose()
     }
   }
 
@@ -355,7 +347,6 @@ export function openStandIn(root: HTMLElement, o: StandInOptions): StandIn {
   }
   window.addEventListener('keydown', onKey)
   leave.addEventListener('click', () => void api.close())
-  walkInto?.addEventListener('click', () => void api.close(true))
   const ro = new ResizeObserver(settle)
   ro.observe(root)
 

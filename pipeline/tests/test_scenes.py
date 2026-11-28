@@ -1,4 +1,5 @@
 import json
+import math
 
 import pytest
 
@@ -58,13 +59,95 @@ def test_the_checked_in_settings_are_well_formed():
 
 
 def test_prune_removes_scenes_no_longer_chosen(tmp_path):
-    index = {"a": {"image": "a.jpg", "mask": "a-mask.png"}, "b": {"image": "b.jpg", "mask": "b-mask.png"}}
-    for e in index.values():
-        for name in e.values():
-            (tmp_path / name).write_bytes(b"x")
+    index = {
+        "a": {"image": "a.jpg", "mask": "a-mask.png"},
+        "b": {"image": "b.jpg", "mask": "b-mask.png", "dress": {"swatches": {"roof": {"image": "b-sw-roof.jpg"}}}},
+    }
+    for name in ["a.jpg", "a-mask.png", "b.jpg", "b-mask.png", "b-sw-roof.jpg"]:
+        (tmp_path / name).write_bytes(b"x")
     assert scenes.prune(index, {"a"}, tmp_path) == ["b"]
     assert list(index) == ["a"]
     assert sorted(p.name for p in tmp_path.iterdir()) == ["a-mask.png", "a.jpg"]
+
+
+# ------------------------------------------------------------------ dressing
+
+
+def test_the_checked_in_dressings_are_well_formed():
+    for pid, s in scenes.load_settings().items():
+        d = s.get("dress")
+        if not d:
+            continue
+        a, b = d["years"]
+        assert a < b, pid
+        assert 0 <= d["sun"]["bearing"] < 360 and 0 < d["sun"]["height"] < 90, pid
+        for name, sw in d["swatches"].items():
+            x0, y0, x1, y1 = sw["box"]
+            assert 0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1, (pid, name)
+            assert "tile_m" in sw or sw["depth_m"] > 0, (pid, name)
+        if "mirror" in d:
+            m = d["mirror"]
+            assert m["along"][0] < 0 < m["along"][1] and m["across"][0] < 0 < m["across"][1], pid
+
+
+def test_the_sun_and_the_shade_of_a_surface():
+    south_high = scenes.sun_vector(180, 90)
+    assert south_high == pytest.approx([0, 0, 1], abs=1e-9)
+    east_low = scenes.sun_vector(90, 0)
+    assert east_low == pytest.approx([1, 0, 0], abs=1e-9)
+    wall_east = scenes.facing({"faces": 90, "up": 0})
+    assert wall_east == pytest.approx([1, 0, 0], abs=1e-9)
+    assert scenes.facing({"up": 1}) == pytest.approx([0, 0, 1], abs=1e-9)
+    assert scenes.shade(wall_east, east_low) == pytest.approx(1.0)
+    assert scenes.shade(wall_east, [-1, 0, 0]) == pytest.approx(0.42)  # in shade
+    assert scenes.focal(90) == pytest.approx(0.5)
+
+
+def test_a_swatch_tile_repeats_without_seams():
+    np = pytest.importorskip("numpy")
+    pytest.importorskip("PIL.Image")
+    rgb = np.random.default_rng(2).random((20, 30, 3)).astype(np.float32) * 0.2 + 0.5
+    tile = scenes.swatch_tile(rgb, (5, 4, 15, 10), once_up=False)
+    assert tile.shape == (12, 20, 3)  # mirrored sideways and upside down
+    assert np.allclose(tile[:, :10], tile[:, 10:][:, ::-1])
+    assert np.allclose(tile[:6], tile[6:][::-1])
+    front = scenes.swatch_tile(rgb, (5, 4, 15, 10), once_up=True)
+    assert front.shape == (6, 20, 3)  # a house front reads from the street up: not upside down
+
+
+def test_dress_cuts_swatches_sized_from_their_distance(tmp_path):
+    np = pytest.importorskip("numpy")
+    Image = pytest.importorskip("PIL.Image")
+    rgb = np.full((100, 200, 3), 120, np.uint8)
+    rgb[:30] = (180, 190, 210)  # sky
+    pic = Image.fromarray(rgb, "RGB")
+    mask = np.zeros((100, 200, 3), np.uint8)
+    mask[:30, :, 0] = 255
+    camera = {"hfov": 90.0, "height": 1.5, "shift": 0.0}
+    d = {
+        "years": [1909, 1919],
+        "sun": {"bearing": 180, "height": 45},
+        "mirror": {"through": [2.35, 48.85], "bearing": 115, "along": [-70, 70], "across": [-30, 30], "why": "x"},
+        "swatches": {
+            "wall": {"box": [0.1, 0.5, 0.2, 0.7], "faces": 180, "up": 0, "depth_m": 100, "once_up": True, "z0": "box"},
+            "ground": {"box": [0.3, 0.8, 0.6, 0.9], "up": 1, "tile_m": 12},
+        },
+    }
+    out = scenes.dress(pic, Image.fromarray(mask, "RGB"), camera, d, "p", tmp_path)
+    assert out["years"] == [1909, 1919]
+    wall = out["swatches"]["wall"]
+    # 20 px wide box, mirrored to 40 px; at 100 m with a 90° field of view, 200 px span 200 m: 1 m a pixel.
+    assert (wall["tile_w"], wall["tile_h"]) == (40.0, 20.0)
+    # The box's bottom edge is 0.2 picture heights below the middle, and the focal length is one picture height:
+    # 100 m away, that is 20 m below the eye, 1.5 m up.
+    assert wall["z0"] == pytest.approx(1.5 - 20, abs=0.1)
+    assert wall["shade"] == pytest.approx(0.42 + 0.58 * math.cos(math.radians(45)), abs=1e-3)  # a south wall under a sun 45° high in the south
+    assert out["swatches"]["ground"]["tile_w"] == 12.0
+    assert out["haze"] == pytest.approx([180 / 255, 190 / 255, 210 / 255], abs=0.01)
+    assert "lawn" not in out  # no leaves in the mask
+    assert out["mirror"] == {k: d["mirror"][k] for k in ("through", "bearing", "along", "across")}
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["p-sw-ground.jpg", "p-sw-wall.jpg"]
+    assert scenes.dress_files({"dress": out}) == ["p-sw-wall.jpg", "p-sw-ground.jpg"]
 
 
 # ------------------------------------------------------------------ masks (need numpy, not installed in CI)

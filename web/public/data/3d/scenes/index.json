@@ -15,6 +15,92 @@
    0.9625,
    0.9747
   ],
+  "dress": {
+   "haze": [
+    0.784,
+    0.795,
+    0.81
+   ],
+   "lawn": [
+    0.266,
+    0.276,
+    0.223
+   ],
+   "mirror": {
+    "across": [
+     -30.68,
+     31.32
+    ],
+    "along": [
+     -73.0,
+     73.0
+    ],
+    "bearing": 114.85,
+    "through": [
+     2.3499114,
+     48.8530044
+    ]
+   },
+   "sun": [
+    -0.4731,
+    -0.5255,
+    0.7071
+   ],
+   "swatches": {
+    "facade": {
+     "image": "kahn-A_13_559-sw-facade.jpg",
+     "once_up": true,
+     "shade": 0.769,
+     "tile_h": 12.2,
+     "tile_w": 48.78,
+     "z0": 0.0
+    },
+    "ground": {
+     "image": "kahn-A_13_559-sw-ground.jpg",
+     "once_up": false,
+     "shade": 0.83,
+     "tile_h": 12.0,
+     "tile_w": 12.0,
+     "z0": 0.0
+    },
+    "quai": {
+     "image": "kahn-A_13_559-sw-quai.jpg",
+     "once_up": false,
+     "shade": 0.769,
+     "tile_h": 6.95,
+     "tile_w": 55.6,
+     "z0": 0.0
+    },
+    "roof": {
+     "image": "kahn-A_13_559-sw-roof.jpg",
+     "once_up": false,
+     "shade": 0.983,
+     "tile_h": 11.66,
+     "tile_w": 17.94,
+     "z0": 0.0
+    },
+    "stone": {
+     "image": "kahn-A_13_559-sw-stone.jpg",
+     "once_up": false,
+     "shade": 0.812,
+     "tile_h": 21.84,
+     "tile_w": 29.12,
+     "z0": 0.0
+    },
+    "tower": {
+     "image": "kahn-A_13_559-sw-tower.jpg",
+     "once_up": true,
+     "shade": 0.812,
+     "tile_h": 24.19,
+     "tile_w": 16.73,
+     "z0": 44.3
+    }
+   },
+   "years": [
+    1909,
+    1919
+   ]
+  },
   "height": 561,
   "image": "kahn-A_13_559.jpg",
   "leaves": 0.1441,

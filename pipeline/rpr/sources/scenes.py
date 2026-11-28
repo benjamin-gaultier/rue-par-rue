@@ -1,11 +1,14 @@
-"""Photo scenes: posed photographs made ready to be painted onto the 3D model.
+"""Photo scenes: posed photographs made ready to dress the 3D model.
 
-When a photo's camera is placed (pipeline/poses, rpr/cameras.py), the app can
-project the photograph from that camera onto the model's walls, roofs and
-ground, so you can walk a little way into the picture and see its streets
-from beside where it was taken. This step prepares what the app needs, from
-the photograph alone. It uses no generative model and makes no new pixels: it
-cuts the picture out and marks where it must not be painted.
+When a photo's camera is placed (pipeline/poses, rpr/cameras.py), the app
+throws the photograph from that camera onto the model's walls, roofs and
+ground. A photo with `dress` settings (pipeline/scenes.json) dresses the
+whole model in the years around it: what it shows is the photo, the far side
+of a symmetric building is the photo of its near side mirrored, and every
+other surface is laid with patches (swatches) cut from it. This step prepares
+what the app needs, from the photograph alone. It uses no generative model
+and makes no new pixels: it cuts the picture out, marks where it must not be
+painted, and cuts the swatches.
 
 Output in web/public/data/3d/scenes/:
   <stem>.jpg       the picture, cut out by the camera's crop. A same-origin
@@ -14,7 +17,9 @@ Output in web/public/data/3d/scenes/:
   <stem>-mask.png  where the photo must not paint. Red: sky. Green: leaves
                    (colour photos only). Blue: boxes covered by hand, such as
                    a museum's label printed on the plate.
-  index.json       photo id -> files, size, crop, and the share of each mask
+  <stem>-sw-<name>.jpg  a swatch, mirrored into a tile that repeats without seams
+  index.json       photo id -> files, size, crop, the share of each mask, and
+                   the dressing (years, sun, swatch sizes in metres, mirror)
 
 The sky is the light, smooth part of the picture that touches its top edge.
 Leaves are the green of an autochrome. Both are found by colour and texture
@@ -30,6 +35,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 from collections import deque
 from pathlib import Path
 from typing import Any, Callable
@@ -223,6 +229,122 @@ def masks(img, colour: bool, covers: list[list[float]]):
     return full, shares
 
 
+# ------------------------------------------------------------------ dressing
+
+
+def sun_vector(bearing: float, height: float) -> list[float]:
+    """The direction towards the sun (x east, y north, z up)."""
+    b, e = math.radians(bearing), math.radians(height)
+    return [math.sin(b) * math.cos(e), math.cos(b) * math.cos(e), math.sin(e)]
+
+
+def facing(s: dict) -> list[float]:
+    """The normal of the surface a swatch was cut from: `faces` a bearing, `up` its upward part."""
+    up = float(s.get("up", 0.0))
+    side = math.sqrt(max(0.0, 1 - up * up))
+    b = math.radians(float(s.get("faces", 0.0)))
+    return [math.sin(b) * side, math.cos(b) * side, up]
+
+
+def shade(n: list[float], sun: list[float]) -> float:
+    """How lit a surface is under the photo's sun, from 0.42 in shade to 1 facing it. The app relights with the same rule."""
+    return 0.42 + 0.58 * max(0.0, sum(a * b for a, b in zip(n, sun)))
+
+
+def focal(hfov: float) -> float:
+    """The focal length as a share of the picture's width."""
+    return 0.5 / math.tan(math.radians(hfov) / 2)
+
+
+def box_px(w: int, h: int, box: list[float]) -> tuple[int, int, int, int]:
+    x0, y0 = round(box[0] * w), round(box[1] * h)
+    return x0, y0, max(x0 + 1, round(box[2] * w)), max(y0 + 1, round(box[3] * h))
+
+
+def swatch_tile(rgb, box: tuple[int, int, int, int], once_up: bool):
+    """A patch of the photo made into a tile that repeats without seams.
+
+    Dark specks smaller than a few pixels (people, posts, a lamp) are filled
+    from around them. The patch is mirrored sideways, and also upside down
+    unless it reads from the street up (a house front, a tower).
+    """
+    import numpy as np
+    from PIL import Image, ImageFilter
+
+    x0, y0, x1, y1 = box
+    p = rgb[y0:y1, x0:x1].copy()
+    med = np.asarray(Image.fromarray((p * 255).round().astype(np.uint8)).filter(ImageFilter.MedianFilter(7)), np.float32) / 255
+    spot = _grow(p.mean(2) < med.mean(2) - 0.12, 1)
+    p[spot] = med[spot]
+    row = np.concatenate([p, p[:, ::-1]], 1)
+    return row if once_up else np.concatenate([row, row[::-1]], 0)
+
+
+def horizon_haze(rgb, sky) -> list[float] | None:
+    """The colour of the sky near the horizon: the lowest quarter of the rows the sky reaches."""
+    import numpy as np
+
+    rows = np.nonzero(sky.any(1))[0]
+    if not len(rows):
+        return None
+    low = rows.min() + 0.75 * (rows.max() - rows.min())
+    pick = sky.copy()
+    pick[: int(low)] = False
+    return [round(float(v), 3) for v in rgb[pick].mean(0)]
+
+
+def dress(pic, mask_img, camera: dict, d: dict, stem: str, out_dir: Path) -> dict:
+    """Swatches and settings for dressing the whole model from one photo (see the app's photoscene.ts).
+
+    Each swatch is cut from the photo, made into a tile and sized in metres
+    from its distance to the camera. Nothing is drawn that the photo does not hold.
+    """
+    import numpy as np
+    from PIL import Image
+
+    w, h = pic.size
+    rgb = np.asarray(pic.convert("RGB"), np.float32) / 255
+    m = np.asarray(mask_img.convert("RGB").resize((w, h), Image.NEAREST)) > 127
+    sun = sun_vector(float(d["sun"]["bearing"]), float(d["sun"]["height"]))
+    fx = focal(float(camera["hfov"]))
+    fy = fx * w / h
+    out: dict[str, Any] = {"years": list(d["years"]), "sun": [round(v, 4) for v in sun], "swatches": {}}
+    for name, s in d["swatches"].items():
+        px = box_px(w, h, s["box"])
+        once = bool(s.get("once_up"))
+        tile = swatch_tile(rgb, px, once)
+        file = f"{stem}-sw-{name}.jpg"
+        Image.fromarray((tile * 255).round().astype(np.uint8), "RGB").save(out_dir / file, "JPEG", quality=90, optimize=True)
+        if "tile_m" in s:
+            tw = th = float(s["tile_m"])
+        else:
+            mpp = float(s["depth_m"]) / (fx * w)  # metres per pixel at that distance
+            tw, th = tile.shape[1] * mpp, tile.shape[0] * mpp
+        z0 = 0.0
+        if s.get("z0") == "box":  # the height of the box's bottom edge on the wall
+            z0 = float(camera.get("height") or 1.6) + float(s["depth_m"]) * (1 - px[3] / h - 0.5 + float(camera.get("shift") or 0)) / fy
+        out["swatches"][name] = {
+            "image": file,
+            "tile_w": round(tw, 2),
+            "tile_h": round(th, 2),
+            "z0": round(z0, 1),
+            "once_up": once,
+            "shade": round(shade(facing(s), sun), 3),
+        }
+    haze = horizon_haze(rgb, m[..., 0])
+    if haze:
+        out["haze"] = haze
+    if m[..., 1].any():  # lawns: the leaves' green, darker, as the prototype's garden
+        out["lawn"] = [round(float(v) * 0.75, 3) for v in rgb[m[..., 1]].mean(0)]
+    if "mirror" in d:
+        out["mirror"] = {k: d["mirror"][k] for k in ("through", "bearing", "along", "across")}
+    return out
+
+
+def dress_files(entry: dict) -> list[str]:
+    return [s["image"] for s in entry.get("dress", {}).get("swatches", {}).values()]
+
+
 # ------------------------------------------------------------------ build
 
 
@@ -231,9 +353,9 @@ def prune(index: dict[str, dict], keep: set[str], out_dir: Path) -> list[str]:
     gone = sorted(i for i in index if i not in keep)
     for i in gone:
         entry = index.pop(i)
-        for key in ("image", "mask"):
-            if key in entry:
-                (out_dir / entry[key]).unlink(missing_ok=True)
+        for name in [entry.get("image"), entry.get("mask"), *dress_files(entry)]:
+            if name:
+                (out_dir / name).unlink(missing_ok=True)
     return gone
 
 
@@ -282,7 +404,24 @@ def build(log: Callable[[str], Any] = print, rebuild: bool = False) -> dict:
         }
         made += 1
         log(f"scenes: {p['id']} {pic.size[0]}x{pic.size[1]}, sky {shares['sky']:.0%}, leaves {shares['leaves']:.0%}")
+    # Dressing: worked out again on every run, from the saved picture and mask (no download).
+    for f in picked:
+        p = f["properties"]
+        entry = index.get(p["id"])
+        if not entry:
+            continue
+        d = settings.get(p["id"], {}).get("dress")
+        old_files = set(dress_files(entry))
+        entry.pop("dress", None)
+        if d:
+            camera = {"hfov": p["camera_hfov"], "shift": p.get("camera_shift"), "height": p.get("camera_height")}
+            with Image.open(out_dir / entry["image"]) as pic, Image.open(out_dir / entry["mask"]) as mask:
+                entry["dress"] = dress(pic, mask, camera, d, stem_of(p), out_dir)
+            log(f"scenes: {p['id']} dresses the model in {d['years'][0]}-{d['years'][1]}, {len(d['swatches'])} swatches")
+        for name in old_files - set(dress_files(entry)):
+            (out_dir / name).unlink(missing_ok=True)
     index_path.write_text(json.dumps(index, sort_keys=True, indent=1) + "\n", encoding="utf-8")
     size = sum(q.stat().st_size for q in out_dir.glob("*") if q.suffix in (".png", ".jpg"))
-    log(f"scenes: {made} new, {failed} failed, {len(index)} total, {size / 1e6:.2f} MB")
-    return {"count": len(index), "failed": failed, "bytes": size, "min_confidence": MIN_CONFIDENCE}
+    dressed = sum(1 for e in index.values() if "dress" in e)
+    log(f"scenes: {made} new, {failed} failed, {len(index)} total, {dressed} dressing the model, {size / 1e6:.2f} MB")
+    return {"count": len(index), "dressed": dressed, "failed": failed, "bytes": size, "min_confidence": MIN_CONFIDENCE}
