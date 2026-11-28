@@ -230,9 +230,10 @@
   },
   "scenes": {
     "count": 2,
+    "dressed": 1,
     "failed": 0,
-    "bytes": 272416,
+    "bytes": 322266,
     "min_confidence": 0.5,
-    "updated_at": "2026-11-28T11:40:07Z"
+    "updated_at": "2026-11-28T17:05:40Z"
   }
 }

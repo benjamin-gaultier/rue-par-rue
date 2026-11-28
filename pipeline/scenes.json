@@ -1,6 +1,28 @@
 {
-  "about": "Settings for `python -m rpr scenes`, set by hand, one entry per photo id. `covers`: boxes of the picture the photo must not paint onto the model (shares of the picture's width and height: left, top, right, bottom), such as a museum's label printed on the plate. See pipeline/rpr/sources/scenes.py.",
+  "about": "Settings for `python -m rpr scenes`, set by hand, one entry per photo id. `covers`: boxes of the picture the photo must not paint onto the model (shares of the picture's width and height: left, top, right, bottom), such as a museum's label printed on the plate. `dress`: the photo dresses the whole 3D model in `years` (first and last, a rule: five years either side of the photo). `sun`: bearing and height of the sun in degrees, read from which faces are lit in the photo. `mirror`: a symmetric building's axis (a point on it, its bearing, and the box along and across it in metres): its far side takes the photo of its near side, mirrored. `swatches`: patches of the photo (boxes in shares of the picture) laid on every surface the photo does not show; `faces` is the bearing the patch's surface faces, `up` the upward part of its normal (0 for a wall, 1 for the ground), `depth_m` its distance from the camera in the 3D model, which gives its size in metres, `once_up` a patch read from the street up and not repeated upwards, `z0` 'box' to start it at the height of the box's bottom edge. See pipeline/rpr/sources/scenes.py.",
   "photos": {
-    "kahn:A 13 559": {"covers": [[0.0, 0.87, 0.13, 1.0]], "why": "the museum's label, bottom left"}
+    "kahn:A 13 559": {
+      "covers": [[0.0, 0.87, 0.13, 1.0]],
+      "why": "the museum's label, bottom left",
+      "dress": {
+        "years": [1909, 1919],
+        "sun": {"bearing": 222.0, "height": 45.0, "why": "the south and west faces are lit, the north and east in shade"},
+        "mirror": {
+          "through": [2.3499114, 48.8530044],
+          "bearing": 114.85,
+          "along": [-73.0, 73.0],
+          "across": [-30.68, 31.32],
+          "why": "Notre-Dame is near symmetric about its axis (site.py axis_bearing), here drawn through the middle of its APUR footprint: mirrored across it, the footprint matches itself to 0.7 m (median). The box takes in the cathedral with 5 m to spare."
+        },
+        "swatches": {
+          "stone": {"box": [0.6326, 0.6061, 0.7402, 0.713], "faces": 204.85, "up": 0.0, "depth_m": 185.4, "what": "the chapels on the south side"},
+          "tower": {"box": [0.4065, 0.1105, 0.4684, 0.3476], "faces": 204.85, "up": 0.0, "depth_m": 185.3, "once_up": true, "z0": "box", "what": "the south tower's south face, the belfry"},
+          "roof": {"box": [0.5007, 0.4135, 0.5545, 0.4599], "faces": 204.85, "up": 0.8, "depth_m": 228.4, "what": "the nave's lead roof"},
+          "facade": {"box": [0.0067, 0.5936, 0.1548, 0.6916], "faces": 253.75, "up": 0.0, "depth_m": 225.9, "once_up": true, "what": "the houses of the quai, facing the camera"},
+          "quai": {"box": [0.3499, 0.7487, 0.5653, 0.7843], "faces": 253.75, "up": 0.0, "depth_m": 177.0, "what": "the stone of the quai wall"},
+          "ground": {"box": [0.3365, 0.8111, 0.8075, 0.9002], "up": 1.0, "tile_m": 12.0, "what": "the parvis"}
+        }
+      }
+    }
   }
 }

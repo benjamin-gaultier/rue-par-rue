@@ -37,7 +37,7 @@ window.__harness = (async () => {
     ['vehicle', VS.vehicleVertex, VS.vehicleFragment],
     ['vehicleShadow', VS.shadowVertex, VS.shadowFragment],
     ['photo-depth', PS.depthVertex, PS.depthFragment],
-    ['photo-paint', PS.paintVertex, PS.paintFragment]
+    ...PS.DRESS_SHADERS.map((d) => [d.name, d.vertexShader, d.fragmentShader])
   ]
   const canvas = document.createElement('canvas')
   const renderer = new THREE.WebGLRenderer({ canvas })

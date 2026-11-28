@@ -299,18 +299,19 @@ const landmarks: CityModule = {
       if (!s.polys.length) continue
       blockers.push({ polys: s.polys, bbox: polyBbox(s.polys), when: (y) => aliveIn(s.life, y) && !aliveIn(before, y) })
     }
-    const materials: [MeshData, string, string, number, string[]][] = [
-      [meshes.walls, S.wallVertex, S.wallFragment, 2, ['WALL_LANDMARKS']],
-      [meshes.roofs, S.roofVertex, S.roofFragment, 3, []],
-      [meshes.props, propVertex, propFragment, 2, []]
+    // Named for the shader fallback (city3d.ts) and the dressed model (photoscene.ts).
+    const materials: [MeshData, string, string, number, string[], string][] = [
+      [meshes.walls, S.wallVertex, S.wallFragment, 2, ['WALL_LANDMARKS'], 'landmarks-2'],
+      [meshes.roofs, S.roofVertex, S.roofFragment, 3, [], 'landmarks-3'],
+      [meshes.props, propVertex, propFragment, 2, [], 'landmarks-props']
     ]
-    for (const [data, vs, fs, order, families] of materials) {
+    for (const [data, vs, fs, order, families, name] of materials) {
       if (!data.triangles) continue
-      const m = new THREE.ShaderMaterial({ name: `landmarks-${order}`, vertexShader: vs, fragmentShader: S.shaderVariant(fs, families), uniforms: ctx.uniforms, side: THREE.DoubleSide, transparent: true })
+      const m = new THREE.ShaderMaterial({ name, vertexShader: vs, fragmentShader: S.shaderVariant(fs, families), uniforms: ctx.uniforms, side: THREE.DoubleSide, transparent: true })
       const mesh = new THREE.Mesh(geometry(data), m)
       mesh.renderOrder = order
       mesh.frustumCulled = false
-      mesh.name = `landmarks-${order}`
+      mesh.name = name
       ctx.add(mesh)
     }
     if (blockers.length)

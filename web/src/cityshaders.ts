@@ -52,6 +52,9 @@ float bayWidth(float st, float seed) {
 }
 `
 
+/** The uniforms and helpers every city shader starts with, for the dressed model (dressshaders.ts). */
+export const cityCommon = common
+
 const lifeVertex = /* glsl */ `
 attribute vec4 a_life;
 bool alive() {

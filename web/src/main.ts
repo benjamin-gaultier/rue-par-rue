@@ -14,12 +14,13 @@ import { describeListings, loadDirectories } from './directories'
 import { AREA, areaCenter, inArea } from './areas'
 import type { PhotoFrames } from './frames3d'
 import type { City3D } from './city3d'
+import type { Dressing } from './photoscene'
 import type { DepthIndex } from './depth'
 import { Walker } from './walk'
 import { clampYear, formatHash, parseHash, type ViewState } from './state'
 import { type Camera, cameraOf, dateLabel, histogram, inWindow, loadPhotos, type PhotoCollection, type PhotoFeature, type PhotoProps } from './photos'
 import { PeriodLayer, periodLabel, periodLook } from './periodlook'
-import { loadSceneIndex, nearestPosed, openStandIn, sceneFor, type SceneIndex, type StandIn } from './standin'
+import { DRESS_NOTE, loadSceneIndex, nearestPosed, openStandIn, sceneFor, type SceneIndex, type StandIn } from './standin'
 import { picturesOf, type TodayPicture } from './panoramax'
 import { formatAlignment, lookTarget, parseAlignment } from './alignment'
 import type { ThenNow } from './thennow'
@@ -101,7 +102,6 @@ function setYear(y: number) {
     void basemaps.show(basemap)
     model.setYear(year)
     city?.setYear(year)
-    if (painted && painted.year !== year) unpaint() // a photograph belongs to its own year
     refreshFrames()
     if (!standingIn) walker.ensureFree()
     updatePeriod()
@@ -198,6 +198,7 @@ function setPhotos(data: PhotoCollection) {
   ;(map.getSource('photos') as GeoJSONSource | undefined)?.setData(data as unknown as GeoJSON.FeatureCollection)
   timebar.setHistogram(histogram(photos, 1780, YEAR_MAX, 5), 5)
   updatePhotoStatus()
+  updateDressings()
 }
 
 async function loadToday(p: PhotoProps, lonlat: [number, number], resume?: string) {
@@ -342,6 +343,8 @@ function ensureCity(): Promise<void> {
       model.setHideFocus(true)
       walker.extraBlock = (p) => city?.isBlocked(p, state.year) ?? false
       walker.skipIds = city.buildingIds
+      city.onDress = showDressing
+      updateDressings()
     } catch (err) {
       console.warn('Detailed 3D area unavailable:', err)
     }
@@ -420,7 +423,6 @@ async function startWalk(at?: [number, number], heading?: number) {
 function stopWalk(rise = true) {
   if (!walker.active) return
   standing?.dispose()
-  unpaint()
   walker.stop()
   basemaps.setDimmed(false)
   walkUi.hidden = true
@@ -453,17 +455,39 @@ let standingIn = false
 const nearBtn = $('#walk-photo') as HTMLButtonElement
 let nearId: string | undefined
 
-/* A photograph painted on the model (photoscene.ts), from standing in it until the walk ends or the year changes. */
+/* The model dressed from a posed photograph in its years (photoscene.ts). */
 let sceneIndex: SceneIndex = {}
-let painted: { id: string; year: number } | undefined
-const paintedUi = $('#walk-painted')
+const dressNotes = [$('#dress-note'), $('#walk-dressed')]
 
-function unpaint() {
-  painted = undefined
-  paintedUi.hidden = true
-  void city?.setPhoto(undefined)
+/** The photographs that dress the model: posed, with a scene cut for their camera and patches. */
+function updateDressings() {
+  if (!city) return
+  const url = (name: string) => `${BASE}data/3d/scenes/${name}`
+  city.setDressings(
+    Object.entries(sceneIndex).flatMap(([id, e]) => {
+      const f = byId.get(id)
+      const camera = f ? cameraOf(f.properties) : null
+      if (!e.dress || !camera || !sceneFor(sceneIndex, id, camera)) return []
+      return [{ id, camera, image: url(e.image), mask: url(e.mask), base: url(''), aspect: e.width / e.height, dress: e.dress }]
+    })
+  )
 }
-$('#walk-unpaint').addEventListener('click', unpaint)
+
+/** Say which photograph the model is dressed from, with its credit. */
+function showDressing(d: Dressing | undefined) {
+  const p = d ? byId.get(d.id)?.properties : undefined
+  for (const note of dressNotes) {
+    note.hidden = !p
+    if (!p) continue
+    const [from, to] = d!.dress.years
+    const who = [p.creator, dateLabel(p)].filter(Boolean).join(', ')
+    const what = note.id === 'walk-dressed' ? `${from}–${to}: dressed from one photograph` : DRESS_NOTE(from, to, who)
+    note.replaceChildren(
+      Object.assign(document.createElement('span'), { textContent: what }),
+      Object.assign(document.createElement('small'), { textContent: [who, p.title, p.credit, p.license].filter(Boolean).join(' · ') })
+    )
+  }
+}
 
 /** Offer the posed photo taken near where the walker stands. */
 function updateNearby(pos?: [number, number]) {
@@ -493,16 +517,6 @@ async function standIn(id: string) {
   document.body.classList.add('is-standing-in')
   refreshFrames()
   updateNearby()
-  const scene = city ? sceneFor(sceneIndex, id, camera) : undefined
-  paintedUi.hidden = true
-  if (scene) {
-    painted = { id, year: state.year }
-    const url = (name: string) => `${BASE}data/3d/scenes/${name}`
-    void city?.setPhoto({ id, camera, image: url(scene.image), mask: url(scene.mask), aspect: scene.width / scene.height }).catch((err) => {
-      console.warn('Photo scene unavailable:', err)
-      unpaint()
-    })
-  } else unpaint()
   standing = openStandIn($('#standin'), {
     map,
     walker,
@@ -510,14 +524,10 @@ async function standIn(id: string) {
     camera,
     year: state.year,
     adjust: DEBUG,
-    painted: !!scene,
-    onCamera: (c) => city?.setPhotoCamera(c),
-    onClose: ({ walkIn }) => {
+    onClose: () => {
       standing = undefined
       standingIn = false
       document.body.classList.remove('is-standing-in')
-      if (walkIn && painted) paintedUi.hidden = false
-      else unpaint()
       refreshFrames()
       nearId = undefined
       updateNearby()
@@ -602,7 +612,10 @@ $('#exit-3d').addEventListener('click', exit3D)
 timebar.setYear(state.year)
 timebar.setBasemap(basemapForYear(state.year).basemap, basemapForYear(state.year).nearestOnly)
 
-void loadSceneIndex(BASE).then((index) => (sceneIndex = index))
+void loadSceneIndex(BASE).then((index) => {
+  sceneIndex = index
+  updateDressings()
+})
 
 const depthReady = import('./depth')
   .then(async ({ loadDepthIndex }) => {

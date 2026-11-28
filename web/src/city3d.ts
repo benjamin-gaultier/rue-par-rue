@@ -39,8 +39,7 @@ import { FIRST_FRAME_MARK, sceneBuffers, type SceneBuffers } from './measure'
 import { signAtlas } from './signs'
 import { UNDATED_UNTIL, type ModelProps } from './model3d'
 import type { AreaFiles } from './areas'
-import { PhotoProjector, type PhotoScene } from './photoscene'
-import type { Camera } from './photos'
+import { type Dressing, dressingFor, PhotoDressing } from './photoscene'
 
 interface Greenery {
   gardens: { features: { geometry: Geometry; properties: { name: string; from: number; until?: number; dated: boolean; note: string } }[] }
@@ -324,8 +323,11 @@ export class City3D implements CustomLayerInterface {
   private steps: ((seconds: number) => boolean)[] = []
   /** Modules that failed to load, by name (shown in the console only). */
   failed: string[] = []
-  /** A posed photograph painted onto the model (photoscene.ts), made on first use. */
-  private projector?: PhotoProjector
+  /** Photographs that dress the model in their years (photoscene.ts); the dresser is made on first use. */
+  private dressings: Dressing[] = []
+  private dresser?: PhotoDressing
+  private dressWanted?: string
+  private dressBroken = false
 
   constructor(center: [number, number]) {
     this.origin = MercatorCoordinate.fromLngLat(center, 0)
@@ -523,6 +525,7 @@ export class City3D implements CustomLayerInterface {
           }
         })
     )
+    this.updateDressing()
     this.map?.triggerRepaint()
   }
 
@@ -536,6 +539,12 @@ export class City3D implements CustomLayerInterface {
       const log = [g.getShaderInfoLog(vs), g.getShaderInfoLog(fs), g.getProgramInfoLog(program)].filter((s) => s && s.trim()).join(' ')
       const source = g.getShaderSource(fs) ?? ''
       const name = /#define SHADER_NAME (.*)/.exec(source)?.[1]?.trim() || 'unnamed'
+      // The dressed model falls back to the model's own colours.
+      if (name.startsWith('dress-')) {
+        console.warn(`The "${name}" shader did not compile on this device: showing the model's own colours.`, log)
+        this.dressBroken = true
+        return
+      }
       // A family of walls with special facades falls back to the ordinary wall shader.
       if (this.plainWalls && (name.startsWith('walls-') || name === 'landmarks-2')) {
         console.warn(`The "${name}" shader did not compile on this device: drawing those walls plain.`, log)
@@ -569,56 +578,61 @@ export class City3D implements CustomLayerInterface {
       ;(mesh.material as THREE.Material).dispose()
     }
     this.uniforms.u_signs.value.dispose()
-    this.projector?.dispose()
+    this.dresser?.dispose()
   }
 
   setYear(year: number) {
     this.uniforms.u_year.value = year
-    if (this.projector) this.projector.needsDepth = true // what hides what changes with the year
+    if (this.dresser) this.dresser.needsDepth = true // what hides what changes with the year
+    this.updateDressing()
     this.map?.triggerRepaint()
   }
 
-  /**
-   * Paint a posed photograph onto the model from its camera, or stop. Resolves
-   * once its pictures are loaded; the first frame after draws its depth map.
-   */
-  async setPhoto(p: Omit<PhotoScene, 'at'> | undefined): Promise<void> {
-    if (!p && !this.projector?.scene) return
-    if (!this.projector) {
-      this.projector = new PhotoProjector(this.uniforms.u_year)
-      this.scene.updateMatrixWorld(true)
-      this.projector.setMeshes([...this.pickables.map((q) => q.mesh), ...this.extras])
-    }
-    const at = p ? this.project([p.camera.lon, p.camera.lat]) : undefined
-    await this.projector.set(p && at ? { ...p, at } : undefined, () => this.map?.triggerRepaint())
-    this.map?.triggerRepaint()
+  /** The photographs that dress the model, each in its own years (main.ts reads them from data/3d/scenes/index.json). */
+  setDressings(list: Dressing[]) {
+    this.dressings = list
+    this.dressWanted = undefined
+    this.updateDressing()
   }
 
-  /** Move the painting camera (adjust mode). */
-  setPhotoCamera(camera: Camera) {
-    this.projector?.setCamera(camera)
-    this.map?.triggerRepaint()
+  /** Called when the dressing for the year changes, once its pictures are on the model (or it is taken off). */
+  onDress?: (d: Dressing | undefined) => void
+
+  /** Dress the model from the photograph of this year, or take the dressing off. */
+  private updateDressing() {
+    if (!this.pickables.length) return // not built yet: load() calls again
+    const d = this.dressBroken ? undefined : dressingFor(this.dressings, this.uniforms.u_year.value)
+    if (d?.id === this.dressWanted && (d || !this.dresser?.dressing)) return
+    this.dressWanted = d?.id
+    if (!d && !this.dresser) return
+    this.dresser ??= new PhotoDressing(this.uniforms, this.project)
+    this.scene.updateMatrixWorld(true)
+    this.dresser
+      .set(d, [...this.pickables.map((q) => q.mesh), ...this.extras])
+      .then(() => {
+        if (this.dressWanted !== d?.id) return
+        this.onDress?.(this.dresser?.dressing)
+        this.map?.triggerRepaint()
+      })
+      .catch((err) => {
+        console.warn('Photo dressing unavailable:', err)
+        this.dresser?.clear()
+        this.onDress?.(undefined)
+      })
   }
 
-  /** Fade the painted photograph (1 = full, 0 = the model alone). */
-  setPhotoOpacity(v: number) {
-    if (!this.projector) return
-    this.projector.opacity = v
-    this.map?.triggerRepaint()
-  }
-
-  /** The photo painted on the model, if any, and how many meshes take it. */
-  get painted(): { id: string; meshes: number; ready: boolean } | undefined {
-    const p = this.projector
-    return p?.scene ? { id: p.scene.id, meshes: p.meshCount, ready: p.ready } : undefined
+  /** The photograph dressing the model, if any, and how many meshes wear it. */
+  get dressed(): { id: string; meshes: number } | undefined {
+    const d = this.dresser
+    return d?.dressing ? { id: d.dressing.id, meshes: d.meshCount } : undefined
   }
 
   /** Draw the photo's depth map into its own target, then put back the map's framebuffer. */
-  private depthPass(renderer: THREE.WebGLRenderer, projector: PhotoProjector) {
+  private depthPass(renderer: THREE.WebGLRenderer, dresser: PhotoDressing) {
     const gl = renderer.getContext()
     const fb = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null
     const vp = gl.getParameter(gl.VIEWPORT) as Int32Array
-    projector.depthPass(renderer)
+    dresser.depthPass(renderer)
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
     gl.viewport(vp[0], vp[1], vp[2], vp[3])
     renderer.resetState()
@@ -642,10 +656,14 @@ export class City3D implements CustomLayerInterface {
     try {
       this.treeLod?.(this.uniforms.u_camera.value)
       this.renderer.resetState()
-      const projector = this.projector
-      if (projector?.scene && projector.needsDepth) this.depthPass(this.renderer, projector)
+      const dresser = this.dresser
+      if (dresser?.dressing && dresser.needsDepth) this.depthPass(this.renderer, dresser)
       this.renderer.render(this.scene, this.camera)
-      if (projector?.active) this.renderer.render(projector.paintScene, this.camera)
+      if (this.dressBroken && dresser?.dressing) {
+        dresser.clear()
+        this.onDress?.(undefined)
+        this.map?.triggerRepaint()
+      }
       if (!this.drawn) {
         this.drawn = true
         performance.mark(FIRST_FRAME_MARK)

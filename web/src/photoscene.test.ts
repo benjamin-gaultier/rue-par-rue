@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
-import { paintable, photoMatrices } from './photoscene'
+import { complete, type DressData, dressFamily, type Dressing, dressingFor, paintable, photoMatrices, type Swatch, swatchMode } from './photoscene'
 import { sceneFor, type SceneEntry } from './standin'
 import type { Camera } from './photos'
 
@@ -57,6 +57,63 @@ describe('paintable', () => {
     const inst = new THREE.InstancedBufferGeometry()
     inst.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3))
     expect(paintable(new THREE.Mesh(inst, plain))).toBe(false)
+  })
+})
+
+describe('dressFamily', () => {
+  const geometry = () => {
+    const g = new THREE.BufferGeometry()
+    for (const a of ['position', 'normal', 'a_life']) g.setAttribute(a, new THREE.BufferAttribute(new Float32Array(12), a === 'a_life' ? 4 : 3))
+    return g
+  }
+  const mesh = (name: string, renderOrder = 0) => {
+    const m = new THREE.Mesh(geometry(), new THREE.ShaderMaterial({ name }))
+    m.renderOrder = renderOrder
+    return m
+  }
+  it('dresses houses as facades, landmarks as stone and roofs as roofs', () => {
+    expect(dressFamily(mesh('walls'))).toBe('facade')
+    expect(dressFamily(mesh('details'))).toBe('facade')
+    expect(dressFamily(mesh('walls-landmarks'))).toBe('stone')
+    expect(dressFamily(mesh('landmarks-2'))).toBe('stone')
+    expect(dressFamily(mesh('landmarks-3'))).toBe('roof')
+    expect(dressFamily(mesh('walls-bridges'))).toBe('bridge')
+    expect(dressFamily(mesh('lawns'))).toBe('lawn')
+  })
+  it('leaves water, props and late unnamed meshes as they are; the pavement takes the ground', () => {
+    expect(dressFamily(mesh('water'))).toBeUndefined()
+    expect(dressFamily(mesh('landmarks-props'))).toBeUndefined()
+    expect(dressFamily(mesh('', 1))).toBe('ground')
+    expect(dressFamily(mesh('', 3))).toBeUndefined()
+  })
+})
+
+describe('dressingFor', () => {
+  const dressing = (id: string, years: [number, number]) => ({ id, dress: { years } }) as Dressing
+  const list = [dressing('a', [1909, 1919]), dressing('b', [1915, 1925])]
+  it('picks the photograph whose years hold the year, the nearer to its middle when two do', () => {
+    expect(dressingFor(list, 1910)?.id).toBe('a')
+    expect(dressingFor(list, 1916)?.id).toBe('a') // 2 years from 1914, 4 from 1920
+    expect(dressingFor(list, 1918)?.id).toBe('b')
+    expect(dressingFor(list, 1922)?.id).toBe('b')
+    expect(dressingFor(list, 1914)?.id).toBe('a')
+    expect(dressingFor(list, 1900)).toBeUndefined()
+    expect(dressingFor(list, 1930)).toBeUndefined()
+  })
+})
+
+describe('swatches', () => {
+  const sw = (once_up: boolean, z0 = 0): Swatch => ({ image: 'x.jpg', tile_w: 10, tile_h: 10, z0, once_up, shade: 1 })
+  it('tiles a plain patch, reads a facade once from the street, a tower once from its height', () => {
+    expect(swatchMode(sw(false))).toBe(0)
+    expect(swatchMode(sw(true))).toBe(1)
+    expect(swatchMode(sw(true, 44.3))).toBe(2)
+  })
+  it('dresses only when every patch is there', () => {
+    const all = Object.fromEntries(['facade', 'stone', 'tower', 'roof', 'quai', 'ground'].map((n) => [n, sw(false)]))
+    const d: DressData = { years: [1909, 1919], sun: [0, 0, 1], haze: null, lawn: null, swatches: all }
+    expect(complete(d)).toBe(true)
+    expect(complete({ ...d, swatches: { ...all, roof: undefined } })).toBe(false)
   })
 })
 
