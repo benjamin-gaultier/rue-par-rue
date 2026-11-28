@@ -64,6 +64,15 @@ MATCH_QUALIFIER = "street name without the index's qualifier"
 MATCH_SPELLING = "street name spelled differently"
 MATCH_OUTLINE = "unnamed address point on today's outline of the street"
 MATCH_SECOND = "second address of the house in the plans' index"
+MATCH_LATER = "later address noted on the house's sheet under its old street"
+
+# Sheets whose scan in the index shows another house, read by eye. They are
+# not traced: the drawing would land on the wrong parcel.
+OTHER_HOUSE = {
+    # Rue de Constantine n°11 (owner Regnard): the scan linked is a second
+    # sheet of rue de Perpignan n°8 (owner Didier, "rue Constantine n°9").
+    "8142": "rue de Perpignan n°8",
+}
 
 # The index corrects some numbers in brackets: "n°22 [en fait : 20]". The
 # number written on the sheet is the cadastre's, and the correction is a later
@@ -166,6 +175,86 @@ def second_addresses(detail: str) -> list[tuple[str, list[str]]]:
             if numbers:
                 out.append((norm(m.group(2)), numbers))
     return out
+
+
+def corrected_numbers(adresse: str) -> list[str]:
+    """The numbers in the index's correction: 'n°22 [en fait : 28 bis]' -> ['28bis'], else []."""
+    m = CORRECTION.search(adresse.replace("\xa0", " "))
+    return plan_numbers("n°" + re.sub(r"^\[\s*en fait\s*:?", "", m.group(0)).rstrip("]")) if m else []
+
+
+def later_addresses(detail: str) -> list[tuple[str, str]]:
+    """The addresses a house took after 1836, from the index's notes on its sheet, as (street, number).
+
+    The sheets drawn under a street's old name sometimes note the house's
+    address once the street was renamed or renumbered: 'en fait : 27 rue de
+    la Cité' on rue de la Juiverie n°17, 'et 8 rue de Constantine' on rue des
+    Marmousets n°17. Read the other way, they give the 1836 address of a
+    sheet drawn under the new name. A note with no number ('en fait : rue de
+    la Cité') gives nothing.
+    """
+    out = []
+    for note in detail.replace("\xa0", " ").split(";"):
+        note = re.sub(r"\[.*?\]", "", note).strip()
+        m = re.match(rf"(?:en fait\s*:?|et)\s+(\d[\w\s]*?),?\s+((?:{STREET_KINDS})\b.+)$", note, re.I)
+        if m:
+            for n in plan_numbers("n°" + m.group(1)):
+                out.append((norm(m.group(2)), n))
+    return out
+
+
+def bare_street(street: str) -> str:
+    """A street key without its articles: the notes write 'rue Constantine' and 'rue de Constantine'."""
+    return re.sub(r"\s+", " ", re.sub(r"\b(?:de la|de l|du|des|de|d)\b", " ", norm(street))).strip()
+
+
+def later_key(street: str, number: str) -> str:
+    return f"{bare_street(street)}|{number.lower()}"
+
+
+def concordance(plans: list["Plan"], known: set[str]) -> dict[str, tuple[str, tuple[str, ...]]]:
+    """Later address -> the house's 1836 street and numbers, from the sheets' notes.
+
+    Only addresses on streets the 1836 address points do not know count: on a
+    street they know, 'et 4 rue des Trois-Canettes' is the house's other door
+    in 1836, not a later address. An address two houses claim is left out.
+    """
+    seen: dict[str, set[tuple[str, tuple[str, ...]]]] = {}
+    for p in plans:
+        for street, n in p.later:
+            if resolve_street(street, known)[0] is not None:
+                continue
+            seen.setdefault(later_key(street, n), set()).add((p.street, p.numbers))
+    return {k: next(iter(v)) for k, v in seen.items() if len(v) == 1}
+
+
+def concordance_match(p: "Plan", table: dict, index: dict[str, str], known: set[str]) -> list[str] | None:
+    """Parcels for a sheet drawn under a later address, through the concordance.
+
+    When the index corrects the sheet's number, only the corrected number is
+    looked up: the notes on the old streets' sheets use that later numbering.
+    Rue de la Cité n°33, corrected to 27, is drawn for the owner of rue de la
+    Juiverie n°17 ('en fait : 27 rue de la Cité'); rue de Constantine n°22
+    and n°26, corrected to 28 bis and 28, for the owner of rue de la
+    Vieille-Draperie n°14 and n°12 ('en fait : 28 bis rue Constantine').
+    """
+    old = [table.get(later_key(p.street, n)) for n in (p.corrected or p.numbers)]
+    if not old or any(o is None for o in old):
+        return None
+    pids: list[str] = []
+    for street, olds in old:
+        resolved, _ = resolve_street(street, known)
+        found = match_parcels(resolved, list(olds), index) if resolved else None
+        if not found:
+            return None
+        pids += [pid for pid in found if pid not in pids]
+    return pids
+
+
+def sheet_year(dates: str) -> int | None:
+    """'1846' -> 1846; 'sans date' -> None."""
+    m = re.search(r"\b(1[78]\d\d)\b", dates or "")
+    return int(m.group(1)) if m else None
 
 
 def sheet_long_cm(dimensions: str) -> float | None:
@@ -324,6 +413,9 @@ class Plan:
     second: tuple[tuple[str, tuple[str, ...]], ...] = ()
     long_cm: float | None = None
     scale: float = USUAL_SCALE
+    corrected: tuple[str, ...] = ()
+    later: tuple[tuple[str, str], ...] = ()
+    year: int | None = None
 
 
 def quarters_of(area: str) -> dict:
@@ -334,7 +426,14 @@ def quarters_of(area: str) -> dict:
     return quarters
 
 
-def load_plans(area: str, log: Callable[[str], Any]) -> list[Plan]:
+def load_plans(area: str, log: Callable[[str], Any], unplaced: list[Plan] | None = None) -> list[Plan]:
+    """The area's sheets. Sheets whose index entry names no quarter go to `unplaced`.
+
+    Their notes still count for the concordance: rue de la Juiverie n°9 et 11
+    ('et 11 rue Constantine') and rue du Chevet-Saint-Landry n°22 ('en fait :
+    2 rue d'Arcole') name no quarter. Only the area's own addresses are looked
+    up, so a note about a homonym elsewhere in Paris finds nothing.
+    """
     meta = net.fetch_json(DATASET_API)
     csv_url = next(r["url"] for r in meta["resources"] if r["format"].lower() == "csv")
     text = net.fetch_bytes(csv_url, timeout=120).decode("utf-8-sig")
@@ -343,7 +442,7 @@ def load_plans(area: str, log: Callable[[str], Any]) -> list[Plan]:
     for r in csv.DictReader(io.StringIO(text), delimiter=";"):
         m = re.search(r"quartier\s*:\s*([^;]+)", r["detail"])
         q = m.group(1).strip() if m else ""
-        if q not in wanted:
+        if q not in wanted and (q or unplaced is None):
             continue
         parsed = plan_street(r["adresse"])
         if not parsed or not parsed[1]:
@@ -351,8 +450,11 @@ def load_plans(area: str, log: Callable[[str], Any]) -> list[Plan]:
         numbers = tuple(plan_numbers(r["adresse"])) or (parsed[1],)
         second = tuple((street, tuple(ns)) for street, ns in second_addresses(r["detail"]))
         long_cm, scale = sheet_long_cm(r.get("dimensions") or ""), sheet_scale(r.get("echelle") or "")
-        plans.append(
-            Plan(r["id"], r["adresse"], q, r["image"], r["url_siv"], r["cote"], parsed[0], parsed[1], numbers, second, long_cm, scale)
+        (plans if q else unplaced).append(
+            Plan(
+                r["id"], r["adresse"], q, r["image"], r["url_siv"], r["cote"], parsed[0], parsed[1], numbers, second, long_cm, scale,
+                tuple(corrected_numbers(r["adresse"])), tuple(later_addresses(r["detail"])), sheet_year(r.get("dates") or ""),
+            )
         )
     log(f"plans: {len(plans)} sheets with a street number in {', '.join(wanted)}")
     return plans
@@ -873,7 +975,8 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
     from shapely.geometry import mapping, shape
     from shapely.ops import transform, unary_union
 
-    plans = load_plans(area, log)
+    unplaced: list[Plan] = []
+    plans = load_plans(area, log, unplaced)
     if limit:
         plans = plans[:limit]
 
@@ -899,6 +1002,7 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
 
     # Each sheet -> its parcels, and how they were found.
     matches: dict[str, tuple[list[str], str]] = {}
+    later = concordance(plans + unplaced, named_streets)
     for p in plans:
         street, how = resolve_street(p.street, named_streets)
         if street is None:
@@ -920,6 +1024,12 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
                 if pids:
                     how = MATCH_SECOND
                     break
+        if not pids:
+            # A sheet drawn under a later address: the notes on the old
+            # street's sheets give the house's 1836 address.
+            pids = concordance_match(p, later, address_index, named_streets)
+            if pids:
+                how = MATCH_LATER
         if pids:
             matches[p.id] = (pids, how)
 
@@ -950,10 +1060,13 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
 
     out_dir = CACHE / "plans"
     out_dir.mkdir(parents=True, exist_ok=True)
-    features, stats = [], {"no parcel match": 0, "no drawing found": 0, "poor fit": 0, "traced": 0, "image missing": 0, "wrong scale": 0, "turned": 0, "turned back": 0, "ink read in part": 0, "open yard": 0}
+    features, stats = [], {"no parcel match": 0, "no drawing found": 0, "poor fit": 0, "traced": 0, "image missing": 0, "wrong scale": 0, "turned": 0, "turned back": 0, "ink read in part": 0, "open yard": 0, "scan of another house": 0}
     for p in plans:
         if p.id not in matches or any(pid not in parcels for pid in matches[p.id][0]):
             stats["no parcel match"] += 1
+            continue
+        if p.id in OTHER_HOUSE:
+            stats["scan of another house"] += 1
             continue
         pids, how = matches[p.id]
         pid = "+".join(pids)
@@ -1034,6 +1147,7 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
                     "url": p.url,
                     "iou": fit.iou,
                     "match": how,
+                    "year": p.year,
                     "walls_only": walls_only,
                     "drawing": drawing,
                     "sheet_m": round(sheet_m),
