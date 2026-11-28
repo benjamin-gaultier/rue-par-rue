@@ -273,3 +273,55 @@ def test_fit_inside_refuses_a_drawing_that_does_not_fill_its_parcel():
     # A scale that cannot be right: the best size is at the end of the range tried.
     assert vp.fit_inside(house, _ground(Polygon([(0, 0), (400, 0), (400, 400), (0, 400)])), 0.05) is None
     assert vp.fit_inside(house, parcel, None) is None
+
+
+def test_later_addresses_are_read_from_the_old_streets_notes():
+    detail = "division ou quartier : Cité ; îlot n°23 ; en fait : 27 rue de la Cité ; propriétaire : Lecler puis Longcosté"
+    assert vp.later_addresses(detail) == [("rue de la cite", "27")]
+    assert vp.later_addresses("actuellement partie de la rue de la Cité ; et 11 rue Constantine ; propriétaire : Vignes") == [
+        ("rue constantine", "11")
+    ]
+    assert vp.later_addresses("quartier : Cité ; en fait : 28 bis rue Constantine") == [("rue constantine", "28bis")]
+    # A note with no number gives nothing.
+    assert vp.later_addresses("quartier : Cité ; en fait : rue de la Cité ; propriétaire : Parissot") == []
+    assert vp.corrected_numbers("Paris - Constantine (rue de) n°22 [en fait\xa0: 28 bis]") == ["28bis"]
+    assert vp.corrected_numbers("Paris - Constantine (rue de) n°20 [en fait 26]") == ["26"]
+    assert vp.corrected_numbers("Paris - Constantine (rue de) n°11") == []
+    assert vp.sheet_year("1846") == 1846
+    assert vp.sheet_year("sans date") is None
+
+
+def plan(id, adresse, later=(), year=None):
+    street, number = vp.plan_street(adresse)
+    return vp.Plan(
+        id, adresse, "Cité", "", "", "", street, number, tuple(vp.plan_numbers(adresse)),
+        corrected=tuple(vp.corrected_numbers(adresse)), later=tuple(later), year=year,
+    )
+
+
+def test_concordance_finds_the_1836_parcel_of_a_sheet_drawn_under_a_later_address():
+    old = [
+        plan("8110", "Paris - Juiverie (rue de la) n°17", [("rue de la cite", "27")]),
+        plan("8150", "Paris - Vieille-Draperie (rue de la) n°14", [("rue constantine", "28bis")]),
+        plan("8143", "Paris - Juiverie (rue de la) n°9 et 11", [("rue constantine", "11")]),
+        # Two houses claim 8 rue de la Cité: the note is left out.
+        plan("8118", "Paris - Lanterne (rue de la) n°14 et 16", [("rue de la cite", "8")]),
+        plan("8119", "Paris - Lanterne (rue de la) n°10 et 12", [("rue de la cite", "8")]),
+    ]
+    index = {
+        vp.address_key("rue de la juiverie", "17"): "PA7747",
+        vp.address_key("rue de la juiverie", "23"): "PA7745",
+        vp.address_key("rue de la juiverie", "9"): "PA7760",
+        vp.address_key("rue de la juiverie", "11"): "PA7760",
+        vp.address_key("rue de la vieille draperie", "14"): "PA7550",
+    }
+    known = {k.split("|")[0] for k in index} | {"rue des trois canettes"}
+    table = vp.concordance(old + [plan("8378", "Paris - Perpignan (rue de) n°11", [("rue des trois canettes", "4")])], known)
+    assert "rue cite|8" not in table
+    # A note on a street the cadastre knows is the house's other door, not a later address.
+    assert "rue trois canettes|4" not in table
+    # The corrected number is the one looked up, not the number written.
+    assert vp.concordance_match(plan("8111", "Paris - Cité (rue de la) n°33 [en fait : 27]"), table, index, known) == ["PA7747"]
+    assert vp.concordance_match(plan("8148", "Paris - Constantine (rue de) n°22 [en fait : 28 bis]"), table, index, known) == ["PA7550"]
+    assert vp.concordance_match(plan("8142", "Paris - Constantine (rue de) n°11"), table, index, known) == ["PA7760"]
+    assert vp.concordance_match(plan("8104", "Paris - Cité (rue de la) n°11"), table, index, known) is None

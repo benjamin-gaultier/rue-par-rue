@@ -88,3 +88,27 @@ def test_atlas_says_nothing_or_all_yard():
     # Drawn as a yard all over: covered, and nothing built.
     all_yard = model3d.atlas_footprint(parcel, [], [parcel])
     assert all_yard is not None and all_yard.is_empty
+
+
+def test_a_sheet_found_by_its_1836_address_comes_before_a_later_one(tmp_path, monkeypatch):
+    import json
+
+    from rpr.sources import model3d
+    from rpr.sources.vasserot_plans import MATCH_ADDRESS, MATCH_LATER
+
+    def feature(plan, match, iou, size):
+        ring = [[0, 0], [size, 0], [size, size], [0, size], [0, 0]]
+        return {
+            "type": "Feature",
+            "properties": {"parcel": "PA1", "plan": plan, "address": plan, "url": "", "iou": iou, "match": match},
+            "geometry": {"type": "Polygon", "coordinates": [ring]},
+        }
+
+    path = tmp_path / "traced.geojson"
+    path.write_text(json.dumps({"type": "FeatureCollection", "features": [
+        feature("later", MATCH_LATER, 0.9, 20),
+        feature("own", MATCH_ADDRESS, 0.75, 10),
+    ]}), encoding="utf-8")
+    monkeypatch.setattr(model3d, "area_file", lambda area, kind: path)
+    traced = model3d.load_traced("cite", lambda x, y, z=None: (x, y))
+    assert traced["PA1"]["address"] == "own"

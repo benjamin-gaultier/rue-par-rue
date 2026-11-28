@@ -118,6 +118,9 @@ def estimated_height(key: str) -> float:
     return round(lo + h * (hi - lo), 1)
 
 
+from rpr.sources.vasserot_plans import MATCH_LATER as LATER_MATCH  # noqa: E402
+
+
 def load_traced(area: str, to_metric) -> dict[str, dict]:
     """Traced footprints by parcel id (see rpr.sources.vasserot_plans), cleaned up."""
     from shapely.geometry import Polygon, MultiPolygon, shape
@@ -142,15 +145,20 @@ def load_traced(area: str, to_metric) -> dict[str, dict]:
         geom = MultiPolygon(parts) if len(parts) > 1 else parts[0]
         # One sheet can cover two parcels ("PA7559+PA7558"): each parcel gets
         # the footprint, and the model clips it to the parcel.
+        # Several sheets for one parcel: a sheet found by its 1836 address comes
+        # before one found through a later address (drawn after the street was
+        # renamed, perhaps after the house changed), then the best fit.
+        rank = (f["properties"].get("match") != LATER_MATCH, f["properties"]["iou"])
         for parcel in f["properties"]["parcel"].split("+"):
             prev = out.get(parcel)
-            if prev and prev["iou"] >= f["properties"]["iou"]:
-                continue  # several sheets for one parcel: keep the best fit
+            if prev and prev["rank"] >= rank:
+                continue
             out[parcel] = {
                 "geometry": geom.simplify(0.15, preserve_topology=True),
                 "address": f["properties"]["address"],
                 "plan_url": f["properties"]["url"],
                 "iou": f["properties"]["iou"],
+                "rank": rank,
             }
     return out
 
