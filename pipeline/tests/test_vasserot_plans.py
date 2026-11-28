@@ -1,5 +1,7 @@
 import math
 
+import pytest
+
 from shapely.affinity import rotate, scale, translate
 from shapely.geometry import Polygon
 
@@ -72,7 +74,6 @@ def test_streets_named_after_1836_are_not_used():
 
 
 def _sheet(tmp_path, draw):
-    import pytest
 
     cv2 = pytest.importorskip("cv2")  # [vision] extra; CI installs only [dev,geo]
     import numpy as np
@@ -246,6 +247,7 @@ def test_sheet_metres_per_pixel():
 
 
 def test_fit_inside_places_a_drawing_that_leaves_its_yard_out():
+    pytest.importorskip("cv2")  # [vision] extra; CI installs only [dev,geo]
     # An L-shaped house drawn without the yard that closes its parcel into a rectangle.
     house = Polygon([(0, 0), (300, 0), (300, 280), (120, 280), (120, 400), (0, 400)])
     yard = Polygon([(120, 280), (300, 280), (300, 400), (120, 400)])
@@ -263,6 +265,7 @@ def test_fit_inside_places_a_drawing_that_leaves_its_yard_out():
 
 
 def test_fit_inside_refuses_a_drawing_that_does_not_fill_its_parcel():
+    pytest.importorskip("cv2")  # [vision] extra; CI installs only [dev,geo]
     # A small square house in a parcel three times its size: it could sit anywhere.
     house = Polygon([(0, 0), (200, 0), (200, 200), (0, 200)])
     parcel = _ground(Polygon([(0, 0), (600, 0), (600, 200), (0, 200)]))
