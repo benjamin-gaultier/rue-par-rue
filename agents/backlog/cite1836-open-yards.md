@@ -1,7 +1,8 @@
 ---
 stream: cite1836
 priority: 3
-status: open
+status: done
+done: 2026-11-28, PR #41 — a washed sheet that fits under 0.72 is tried again at its own scale and slid to where most of it falls inside the parcel; kept when 90% falls inside, it covers 70% and its walls follow 70% of the parcel's sides; the block atlas chooses the way round when two fit as well: 109 → 118 traced, none lost, the 109 others unchanged; follow-ups in cite1836-yard-way-round and cite1836-inside-near-misses
 added: 2026-11-21
 needs: []
 ---
