@@ -159,7 +159,7 @@ export function poseEntry(id: string, c: Camera, date: string): string {
 
 /** Said in the 3D banner while a photograph dresses the model (`who`: its photographer and date). */
 export const DRESS_NOTE = (from: number, to: number, who: string) =>
-  `From ${from} to ${to} the model is dressed from one photograph (${who}): no other colour is used. What the camera saw takes the photograph, from where it was taken; Notre-Dame’s far side takes its near side, mirrored; every other wall, roof and street takes patches cut from the photograph. Trees and the river keep the model’s own.`
+  `From ${from} to ${to} the model is dressed from one photograph (${who}): no other colour is used. What the camera saw takes the photograph, from where it was taken; Notre-Dame’s far side takes its near side, mirrored; houses keep the model’s windows and shops in the photograph’s colours; landmarks, roofs and streets take patches cut from the photograph. Trees and the river keep the model’s own.`
 
 export interface StandInOptions {
   map: MapLibreMap

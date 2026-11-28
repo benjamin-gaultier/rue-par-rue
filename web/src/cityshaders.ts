@@ -13,6 +13,7 @@ import { bridgeFacades } from './bridgeshaders'
 import { landmarkFacades } from './landmarkshaders'
 import { roadSurface } from './streetshaders'
 import { signGlsl } from './signs'
+import { dressLib } from './dresslib'
 
 const common = /* glsl */ `
 uniform float u_year;
@@ -50,6 +51,13 @@ float bayWidth(float st, float seed) {
   if (st > 5.5) return 6.3;
   return 4.8;
 }
+// A finished house colour: hazed, or, in a dressed variant (photoscene.ts), in the photograph's colours.
+#ifdef DRESSED
+${dressLib}
+vec3 dressed(vec3 col, vec3 world, vec3 n) { return dressHouse(col, world, normalize(n)); }
+#else
+vec3 dressed(vec3 col, vec3 world, vec3 n) { return haze(col, world); }
+#endif
 `
 
 /** The uniforms and helpers every city shader starts with, for the dressed model (dressshaders.ts). */
@@ -483,7 +491,7 @@ void main() {
   col *= mix(light * ao, 1.0, emissive);
   float a = edgeFade(v_world.xy);
   if (a < 0.02) discard;
-  gl_FragColor = vec4(haze(col, v_world), a);
+  gl_FragColor = vec4(dressed(col, v_world, v_normal), a);
 }
 `
 
@@ -1077,7 +1085,7 @@ void main() {
   col *= light * ao;
   float a = edgeFade(v_world.xy);
   if (a < 0.02) discard;
-  gl_FragColor = vec4(haze(col, v_world), a);
+  gl_FragColor = vec4(dressed(col, v_world, v_normal), a);
 }
 `
 
@@ -1407,7 +1415,7 @@ void main() {
   col *= mix(light * ao, 1.0, emissive);
   float a = edgeFade(v_world.xy);
   if (a < 0.02) discard;
-  gl_FragColor = vec4(haze(col, v_world), a * railAlpha);
+  gl_FragColor = vec4(dressed(col, v_world, v_normal), a * railAlpha);
 }
 `
 
