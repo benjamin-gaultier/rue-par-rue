@@ -1,7 +1,8 @@
 ---
 stream: cite1836
 priority: 3
-status: open
+status: done
+done: 2026-11-29, PR #52: parcels cut into 9 m lots by rule 471 → 57; 173 follow the block atlas, 120 are cut between their 1836 numbers, 261 with one number stay one house
 added: 2026-11-27
 needs: []
 ---
