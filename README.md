@@ -172,7 +172,7 @@ Time, from `node tools/baseline/measure.mjs`. "Draw" is one frame drawn and fini
 - Draw times move by a millisecond or two from run to run. Frames were painted every 20 ms in every run, the refresh interval of this PC's screen: none was late. The detailed layer makes 33 or 34 draw calls.
 - No real phone has been measured yet.
 
-On Windows, Chrome compiles every shader with Direct3D's FXC compiler before the first 3D frame. `python -I tools/fxc/check.py` (on a Windows PC, see [tools/fxc/README.md](tools/fxc/README.md)) compiles all 26 fragment shaders the app draws the same way, on a 1 MB stack, and fails when one takes more than 5 seconds. On 2026-11-21 (AMD Ryzen 7 5700X, d3dcompiler_47 10.0.26100.9711) the first 19 took 8.6 s in all, with no stack overflow. The six that dress the model from a photograph, added on 2026-11-28, take 0.85 s together (the bridge's, the slowest, 0.58 s); they are compiled only when a dressed year is first shown:
+On Windows, Chrome compiles every shader with Direct3D's FXC compiler before the first 3D frame. `python -I tools/fxc/check.py` (on a Windows PC, see [tools/fxc/README.md](tools/fxc/README.md)) compiles all 29 fragment shaders the app draws the same way, on a 1 MB stack, and fails when one takes more than 5 seconds. On 2026-11-21 (AMD Ryzen 7 5700X, d3dcompiler_47 10.0.26100.9711) the first 19 took 8.6 s in all, with no stack overflow. The nine that dress the model from a photograph (2026-11-28) take 5.5 s together: the dressed variants of the house shaders cost 0.07–0.22 s more than the house shaders themselves (dress-facades, the slowest, 2.37 s). They are compiled in the background (`compileAsync`) when a dressed year is first shown, and the model keeps its own colours until they are ready:
 
 | Shader | HLSL kB | Compile s | Instruction slots |
 | --- | ---: | ---: | ---: |
@@ -185,8 +185,12 @@ On Windows, Chrome compiles every shader with Direct3D's FXC compiler before the
 | decal | 11 | 0.15 | 757 |
 | roofs | 18 | 0.15 | 703 |
 | the 11 others | 1–6 each | 0.35 in all | 21–361 each |
+| dress-facades | 61 | 2.37 | 2,941 |
+| dress-details | 44 | 1.38 | 2,048 |
 | dress-bridge | 28 | 0.58 | 1,368 |
-| the 5 other dress shaders | 5–12 each | 0.27 in all | 86–417 each |
+| dress-walls-institutions | 34 | 0.58 | 1,752 |
+| dress-walls | 29 | 0.45 | 1,432 |
+| the 4 other dress shaders | 5–10 each | 0.18 in all | 86–356 each |
 
 The wall shader with every family in one program, as it was before it was split, takes 4.72 s and 6,236 slots; the app no longer draws it.
 
@@ -287,11 +291,12 @@ A photo whose camera has been lined up against the model opens where it was take
 
 #### The model dressed from a photograph
 
-From 1909 to 1919 the 3D model is dressed from one photograph: Stéphane Passet's autochrome of Notre-Dame from the quai, 1914 (Musée départemental Albert-Kahn, A 13 559). In those years the walls, roofs and streets take no other colour, and no picture is laid over the view: you walk in the model and it carries the photograph's colours wherever you go.
+From 1909 to 1919 the 3D model is dressed from one photograph: Stéphane Passet's autochrome of Notre-Dame from the quai, 1914 (Musée départemental Albert-Kahn, A 13 559). In those years the walls, roofs and streets take their colours from it, and no picture is laid over the view: you walk in the model and it carries the photograph's colours wherever you go.
 
 - **What the camera saw takes the photo**, thrown from where it was taken like a slide from a projector. A depth pass from the photo's camera keeps it off the walls hidden behind others, and a wall seen edge-on from the camera fades out.
 - **Notre-Dame's far side takes its near side, mirrored** across the cathedral's axis. Mirrored across that axis, the APUR footprint matches itself to 0.7 m (median), so the buttresses and windows of the north side fall where those of the south side are. The patch is relit for the side it lands on.
-- **Every other wall, roof and street takes patches cut from the photo**: the houses of the quai for houses, the chapels of the south side for stone, the south tower's belfry above 44 m, the nave's lead roof for roofs, the quai wall for quays and bridges, the parvis for the ground. Each patch is mirrored into a tile that repeats without seams, and sized in metres from its distance to the camera in the model. A house reads its patch once from the street up, then repeats the upper storeys; each wall shifts it by its own amount, so a street does not repeat one house.
+- **Houses keep the model's windows, shopfronts and painted adverts, in the photo's colours.** The model's own light is taken out and each colour measured against the model's sooted plaster, so plaster takes the colour of the photo's houses (the mean of the patch cut from them) and what is darker or lighter stays so; most of its own hue gives way. The photo's sun then lights it. Until 2026-11-28 houses took the patch itself, and lost their windows and shops under it.
+- **Landmarks, roofs, quays and streets take patches cut from the photo**: the chapels of the south side for stone (and for the cathedral's walls the model draws as houses), the south tower's belfry above 44 m, the nave's lead roof for roofs, the quai wall for quays and bridges, the parvis for the ground, the houses of the quai for the other landmarks. Each patch is mirrored into a tile that repeats without seams, and sized in metres from its distance to the camera in the model. A house front reads its patch once from the street up, then repeats the upper storeys; each wall shifts it by its own amount, so a street does not repeat one house.
 - **The photo's light.** A patch is divided by how lit its own surface was under the photo's sun (bearing 222°, 45° high, read from which faces are lit in the photo) and multiplied by how lit the surface it lands on is.
 - **Haze.** Seen from further away than the photographer stood, a surface takes the colour of the photo's sky near the horizon, by the extra distance.
 
@@ -429,7 +434,7 @@ For Paris Musées, create a free token at <https://apicollections.parismusees.pa
    Done so far:
    - **The camera record.** A photo can carry a full camera in `photos.geojson`, as flat `camera_*` properties: where it stood, its height above the ground, bearing, pitch, roll, horizontal field of view, how it was solved (`manual` or `matched`), a confidence and, when it was solved from points, the reprojection error. It is separate from the heading, which is a bearing alone and may be worked out from a street outline: a camera is solved or absent. `manifest.json` counts the photos that have one (`photos.cameras`): 0 today, 0 of them in 1900–1929.
    - **Full-size images.** `python -m rpr eraimages --area cite` (needs `pip install -e ".[vision]"`) fetches the largest image each archive serves without an account for the photos around the Cité dated within three years inside 1900–1929: 844 images, 317 MB, in `pipeline/cache/era1920/` (not committed). The 526 Albert-Kahn autochromes cleared for reuse come at 800 px on the long side, saved as served; 34 not cleared are never downloaded. The 318 Paris Musées prints come from each work's IIIF manifest at about 2,160 px (871 to 2,950), and 77 of them are cut out of their mount. The index beside the images keeps each photo's licence and credit. Known limits: the Albert-Kahn files show the plate's dark edge and the museum's logo in the bottom-left corner, and some Paris Musées scans keep a thin strip of card; both must be masked before a photo becomes a wall (`agents/backlog/era1920-image-borders.md`).
-   - **The model dressed from one photograph** (1909–1919): Kahn's autochrome of Notre-Dame from the quai gives the whole model its colours, from the photo where it was taken, mirrored on the cathedral's far side and as patches everywhere else (see "The model dressed from a photograph" above). Next: cut-outs of the photo's trees in place of today's, and the photo's sky.
+   - **The model dressed from one photograph** (1909–1919): Kahn's autochrome of Notre-Dame from the quai gives the whole model its colours, from the photo where it was taken, mirrored on the cathedral's far side, on the model's own house fronts, and as patches everywhere else (see "The model dressed from a photograph" above). Next: cut-outs of the photo's trees in place of today's, and the photo's sky.
 
 ## Licences
 
