@@ -1,7 +1,8 @@
 ---
 stream: cite1836
 priority: 3
-status: open
+status: done
+done: 2026-11-29, PR #45 — a fit rejected for its turn is tried again at the sheet's own scale with the inside fit (sizes 0.9-1.3 times it; the fits that hold sit at 1:153-1:285 for 1:200 sheets): rue Saint-Landry n°4 traced, 119 → 120, none lost or changed; the 11 rejected at the wrong scale are drawings read in part (10, fitted at 1.6-4.7 times the sheet's scale) or larger than the parcel (1) and do not hold at their own scale either; `register()` itself still takes its scale from the areas, since the 119 fits it gives hold; follow-up in cite1836-built-reading
 added: 2026-11-22
 needs: []
 ---
