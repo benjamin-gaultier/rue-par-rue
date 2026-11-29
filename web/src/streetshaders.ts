@@ -114,6 +114,8 @@ void main() {
 
 export const pavementFragment = /* glsl */ `
 ${common}
+// The period look (periodlook.ts): kerbs and pavements dirtied as in the photographs of the time.
+uniform float u_period;
 varying vec4 v_d;
 varying vec3 v_world;
 varying vec3 v_normal;
@@ -157,6 +159,7 @@ void main() {
   } else {
     col = vec3(0.38, 0.37, 0.35);
   }
+  col *= mix(1.0, 0.7 + 0.22 * noise(p * 0.3), u_period);
   vec3 n = normalize(v_normal);
   float light = n.z > 0.5 ? 0.6 + 0.48 * max(u_sun.z, 0.0) : 0.55 + 0.45 * max(dot(n, u_sun), 0.0);
   col *= light;
