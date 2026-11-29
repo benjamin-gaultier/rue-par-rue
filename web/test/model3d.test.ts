@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { describeBuilding, existsIn, modelFilter } from '../src/model3d'
+import { describeBuilding, existsIn, LOTS_LINES, modelFilter } from '../src/model3d'
 
 describe('3D model over time', () => {
   it('keeps surviving buildings in every year', () => {
@@ -39,6 +39,13 @@ describe('building popup text', () => {
     expect(describeBuilding({ ...base, until: 1866, until_basis: 'reasoned', until_note: 'Photo.' }).lines[0]).toContain('shown until 1865: a year reasoned')
     const unknown = describeBuilding({ ...base, until: 1860, until_basis: 'default' })
     expect(unknown.lines[0]).toBe('Standing in 1836, demolished since: no source gives the year')
+  })
+  it('says how the houses of a parcel were told apart', () => {
+    const base = { kind: 'reconstructed', height: 15, period: 'standing in 1836, since demolished', source: 'Vasserot', until: 1866, until_basis: 'dated', until_note: 'Works.' } as const
+    expect(describeBuilding({ ...base, lots: 'rule' }).lines).toContain(LOTS_LINES.rule)
+    expect(describeBuilding({ ...base, lots: 'doors' }).lines.join(' ')).toContain('reasoned')
+    expect(describeBuilding({ ...base, lots: 'atlas' }).lines.at(-1)).toBe('Works.')
+    expect(describeBuilding(base).lines.some((l) => Object.values(LOTS_LINES).includes(l))).toBe(false)
   })
   it('reports measured heights for surviving buildings', () => {
     const d = describeBuilding({ kind: 'standing', height: 66.7, height_max: 70.3, period: 'before 1800', source: 'APUR' })

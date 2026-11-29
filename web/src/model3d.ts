@@ -54,6 +54,8 @@ export interface ModelProps {
   traced?: boolean
   /** The footprint is the built part of the parcel in Vasserot's block atlas. */
   atlas?: boolean
+  /** How the houses of the parcel were told apart (house_lots in pipeline rpr/sources/model3d.py); absent when the parcel is one small house. */
+  lots?: 'atlas' | 'doors' | 'one door' | 'rule'
   address?: string
   name?: string
   plan_url?: string
@@ -74,6 +76,14 @@ export interface ModelProps {
  * rpr/sources/clearances.py) is not a date from a source.
  */
 export const UNDATED_UNTIL = 1860
+
+/** What the card says about the walls between the houses of a parcel. */
+export const LOTS_LINES: Record<NonNullable<ModelProps['lots']>, string> = {
+  atlas: 'The houses of the parcel stand apart as the block atlas draws them',
+  doors: 'The parcel is cut between its 1836 house numbers; where the party walls fall between them is reasoned',
+  'one door': 'One house: the parcel had one street number in 1836',
+  rule: 'Party walls guessed: no source tells these houses apart, so the parcel is cut into lots of about 9 m'
+}
 
 function demolishedLine(p: ModelProps): string {
   if (p.until === undefined || p.until_basis === undefined) return 'Standing in 1836, demolished since'
@@ -99,6 +109,7 @@ export function describeBuilding(p: ModelProps): { title: string; lines: string[
   )
   if (p.note) lines.push(p.note)
   lines.push(p.source + (p.traced && p.iou ? ` · fit ${Math.round(p.iou * 100)}%` : ''))
+  if (p.lots) lines.push(LOTS_LINES[p.lots])
   if (p.kind === 'reconstructed' && p.until_note) lines.push(p.until_note)
   const link = p.plan_url ? { href: p.plan_url, text: 'Vasserot’s plan at the Archives nationales' } : undefined
   return { title, lines, link }
