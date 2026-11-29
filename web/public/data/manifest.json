@@ -81,18 +81,19 @@
     "area": "cite",
     "no parcel match": 41,
     "no drawing found": 0,
-    "poor fit": 93,
-    "traced": 120,
+    "poor fit": 88,
+    "traced": 125,
     "image missing": 0,
     "wrong scale": 11,
     "turned": 6,
     "turned back": 11,
-    "ink read in part": 4,
+    "ink read in part": 1,
     "open yard": 9,
     "own scale": 1,
     "scan of another house": 1,
+    "thin lines": 5,
     "file": "3d/vasserot-traced-cite.geojson",
-    "updated_at": "2026-11-29T11:25:35Z"
+    "updated_at": "2026-11-29T13:07:09Z"
   },
   "thumbs_cite": {
     "area": "cite",

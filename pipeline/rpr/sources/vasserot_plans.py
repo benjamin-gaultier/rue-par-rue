@@ -1207,6 +1207,8 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
                 # Cité all four such fits were read in part, checked by eye: rue des
                 # Marmousets n°15 and rue Chanoinesse n°8 (traced before this
                 # check), rue de la Pelleterie n°9 and rue de Perpignan n°11.
+                # Read again closed by their thin lines, three of them fit
+                # without a turn; rue de la Pelleterie n°9 still does not.
                 counts["poor fit"] += 1
                 counts["ink read in part"] += 1
                 return None
@@ -1216,8 +1218,7 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
             if footprint.is_empty:
                 counts["poor fit"] += 1
                 return None
-            counts["traced"] += 1
-            features.append(
+            return (
                 {
                     "type": "Feature",
                     "properties": {
@@ -1255,8 +1256,8 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
             # The walls may be open on a side drawn thin: read them again
             # closed by the thin lines (`walled_area`). Tried only when the
             # walls alone fail, since the hull of an open street front is the
-            # better reading on the sheets traced so (place Dauphine n°27, rue
-            # de la Lanterne n°11 to 15, quai des Orfèvres n°74 and 76).
+            # better reading on 7 of the 24 sheets traced so (quai des Orfèvres
+            # n°74 and 76, rue de la Lanterne n°15 among them).
             again = segment(img, thin=True)
             if again is not None and (again[0] != seg[0]).any():
                 retry: Counter = Counter()
