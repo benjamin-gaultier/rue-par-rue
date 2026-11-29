@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
-import { complete, type DressData, dressFamily, type Dressing, dressingFor, paintable, photoMatrices, type Swatch, swatchMode } from './photoscene'
+import { complete, type DressData, DRESS_SHADERS, dressedVariant, dressFamily, type Dressing, dressingFor, paintable, photoMatrices, type Swatch, swatchMode } from './photoscene'
 import { sceneFor, type SceneEntry } from './standin'
 import type { Camera } from './photos'
 
@@ -71,14 +71,21 @@ describe('dressFamily', () => {
     m.renderOrder = renderOrder
     return m
   }
-  it('dresses houses as facades, landmarks as stone and roofs as roofs', () => {
-    expect(dressFamily(mesh('walls'))).toBe('facade')
-    expect(dressFamily(mesh('details'))).toBe('facade')
+  it('keeps the houses’ own shaders, dresses landmarks as stone and roofs as roofs', () => {
+    expect(dressFamily(mesh('walls'))).toBe('house')
+    expect(dressFamily(mesh('details'))).toBe('house')
+    expect(dressFamily(mesh('walls-institutions'))).toBe('house')
     expect(dressFamily(mesh('walls-landmarks'))).toBe('stone')
     expect(dressFamily(mesh('landmarks-2'))).toBe('stone')
     expect(dressFamily(mesh('landmarks-3'))).toBe('roof')
     expect(dressFamily(mesh('walls-bridges'))).toBe('bridge')
     expect(dressFamily(mesh('lawns'))).toBe('lawn')
+  })
+  it('gives each house shader a dressed variant, checked by the compile check', () => {
+    expect(dressedVariant('void main() {}')).toBe('#define DRESSED\nvoid main() {}')
+    const names = DRESS_SHADERS.map((s) => s.name)
+    for (const n of ['dress-walls', 'dress-walls-institutions', 'dress-facades', 'dress-details', 'dress-stone']) expect(names).toContain(n)
+    for (const s of DRESS_SHADERS) expect(s.fragmentShader).toMatch(/^#define (DRESSED|DRESS_)/)
   })
   it('leaves water, props and late unnamed meshes as they are; the pavement takes the ground', () => {
     expect(dressFamily(mesh('water'))).toBeUndefined()

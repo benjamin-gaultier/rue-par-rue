@@ -2,18 +2,21 @@
  * Photo scenes: the 3D model dressed from a posed photograph.
  *
  * In the years around a photograph whose camera is known (`dress.years` in
- * data/3d/scenes/index.json, made by `python -m rpr scenes`), every surface
- * of the model takes its colour from that one photograph, and you can walk
- * anywhere in it. What the camera saw takes the photograph itself; the
- * cathedral's far side takes the photograph of its near side, mirrored; every
- * other surface takes patches cut from the photograph and relit by its sun
- * (dressshaders.ts). No picture is laid over the view, and nothing is drawn
- * that the photograph does not hold: no generative model.
+ * data/3d/scenes/index.json, made by `python -m rpr scenes`), the model
+ * takes its colours from that one photograph, and you can walk anywhere in
+ * it. What the camera saw takes the photograph itself; the cathedral's far
+ * side takes the photograph of its near side, mirrored; the ground, roofs,
+ * landmarks and bridges take patches cut from the photograph and relit by
+ * its sun (dressshaders.ts). Houses keep the model's windows, shopfronts and
+ * lettering, in the photograph's colours (dresslib.ts `dressHouse`). No
+ * picture is laid over the view, and no generative model is used.
  *
  * Whether the camera saw a surface comes from a depth map drawn from the
  * photo's camera, of what stands that year. The dressing swaps the materials
  * of the model's own meshes (no extra draw calls) and puts them back outside
- * the photograph's years.
+ * the photograph's years. The new shaders are compiled in the background
+ * first (`compileAsync`), so the view does not freeze when a dressed year is
+ * first shown.
  *
  * The pictures are same-origin copies in data/3d/scenes/: a WebGL texture
  * needs CORS, which the archives do not send.
@@ -22,6 +25,7 @@
 import * as THREE from 'three'
 import type { Camera } from './photos'
 import { DRESS_FAMILIES, type DressFamily, dressFragment, dressVertex, FAR, NEAR, SWATCH_NAMES } from './dressshaders'
+import * as S from './cityshaders'
 
 export { FAR, NEAR }
 
@@ -94,14 +98,18 @@ export function paintable(mesh: THREE.Mesh): boolean {
   return m.name !== 'water' && m.depthWrite !== false
 }
 
-/** Which dressing shader a mesh of the model takes, by its material's name (city3d.ts, landmarks.ts). */
-const FAMILY_OF: Record<string, DressFamily> = {
+/**
+ * Which dressing shader a mesh of the model takes, by its material's name
+ * (city3d.ts, landmarks.ts). 'house': the mesh's own shader, in its dressed
+ * variant (`#define DRESSED`, cityshaders.ts `dressed`).
+ */
+const FAMILY_OF: Record<string, DressFamily | 'house'> = {
   ground: 'ground',
   lawns: 'lawn',
-  walls: 'facade',
-  facades: 'facade',
-  details: 'facade',
-  'walls-institutions': 'facade',
+  walls: 'house',
+  facades: 'house',
+  details: 'house',
+  'walls-institutions': 'house',
   'walls-landmarks': 'stone',
   'landmarks-2': 'stone',
   'walls-bridges': 'bridge',
@@ -114,7 +122,7 @@ const FAMILY_OF: Record<string, DressFamily> = {
  * trees, vehicles, street furniture, statues). The pavements (streets.ts)
  * have no name: an unnamed mesh drawn with the ground takes the ground's.
  */
-export function dressFamily(mesh: THREE.Mesh): DressFamily | undefined {
+export function dressFamily(mesh: THREE.Mesh): DressFamily | 'house' | undefined {
   if (!paintable(mesh)) return undefined
   const name = (mesh.material as THREE.Material).name
   if (name) return FAMILY_OF[name]
@@ -191,7 +199,7 @@ export class PhotoDressing {
   private cam = new THREE.Camera()
   private target?: THREE.WebGLRenderTarget
   private textures: THREE.Texture[] = []
-  private materials = new Map<DressFamily, THREE.ShaderMaterial>()
+  private materials = new Map<string, THREE.ShaderMaterial>()
   private swapped: { mesh: THREE.Mesh; own: THREE.Material }[] = []
   private depthMaterial: THREE.ShaderMaterial
   private loading = 0
@@ -243,7 +251,7 @@ export class PhotoDressing {
    * Dress `meshes` (their world matrices up to date) from a photograph, or
    * undress them. Resolves when the pictures are loaded and the materials swapped.
    */
-  async set(d: Dressing | undefined, meshes: THREE.Mesh[]): Promise<void> {
+  async set(d: Dressing | undefined, meshes: THREE.Mesh[], renderer?: THREE.WebGLRenderer): Promise<void> {
     const token = ++this.loading
     this.clear()
     if (!d || !complete(d.dress)) return
@@ -293,16 +301,30 @@ export class PhotoDressing {
     this.cam.projectionMatrixInverse.copy(proj).invert()
     u.u_photoMatrix.value.copy(viewProj)
     u.u_eye.value.copy(eye)
+    const swaps: { mesh: THREE.Mesh; own: THREE.Material; dress: THREE.ShaderMaterial }[] = []
+    for (const src of meshes.filter(paintable)) {
+      const family = dressFamily(src)
+      if (!family) continue
+      const own = src.material as THREE.Material
+      swaps.push({ mesh: src, own, dress: family === 'house' ? this.house(own as THREE.ShaderMaterial) : this.material(family) })
+    }
+    // Compile the dressed shaders before swapping them in: the house shaders take seconds on Windows.
+    if (renderer) {
+      const scene = new THREE.Scene()
+      for (const { mesh, dress } of swaps) scene.add(new THREE.Mesh(mesh.geometry, dress))
+      await renderer.compileAsync(scene, this.cam)
+      if (token !== this.loading) return
+    }
     for (const src of meshes.filter(paintable)) {
       const proxy = new THREE.Mesh(src.geometry, this.depthMaterial)
       proxy.matrixAutoUpdate = false
       proxy.matrix.copy(src.matrixWorld)
       proxy.frustumCulled = false
       this.depthScene.add(proxy)
-      const family = dressFamily(src)
-      if (!family) continue
-      this.swapped.push({ mesh: src, own: src.material as THREE.Material })
-      src.material = this.material(family)
+    }
+    for (const { mesh, own, dress } of swaps) {
+      this.swapped.push({ mesh, own })
+      mesh.material = dress
     }
     this.dressing = d
     this.needsDepth = true
@@ -313,6 +335,17 @@ export class PhotoDressing {
     if (!m) {
       m = new THREE.ShaderMaterial({ name: `dress-${family}`, vertexShader: dressVertex, fragmentShader: dressFragment(family), uniforms: this.uniforms, side: THREE.DoubleSide, transparent: true })
       this.materials.set(family, m)
+    }
+    return m
+  }
+
+  /** A house mesh's own shader in its dressed variant: its windows and shopfronts, in the photo's colours. */
+  private house(own: THREE.ShaderMaterial): THREE.ShaderMaterial {
+    const key = `house-${own.name}`
+    let m = this.materials.get(key)
+    if (!m) {
+      m = new THREE.ShaderMaterial({ name: `dress-${own.name}`, vertexShader: own.vertexShader, fragmentShader: dressedVariant(own.fragmentShader), uniforms: this.uniforms, side: own.side, transparent: own.transparent })
+      this.materials.set(key, m)
     }
     return m
   }
@@ -359,5 +392,21 @@ export class PhotoDressing {
   }
 }
 
-/** Every family's shader, for the compile checks (tools/fxc). */
-export const DRESS_SHADERS = DRESS_FAMILIES.map((f) => ({ name: `dress-${f}`, vertexShader: dressVertex, fragmentShader: dressFragment(f) }))
+/** A city shader's dressed variant: `dressed()` brings its colours into the photograph's (cityshaders.ts). */
+export function dressedVariant(fragmentShader: string): string {
+  return `#define DRESSED\n${fragmentShader}`
+}
+
+/** The houses' shaders, as city3d.ts makes them: name, fragment shader, wall families. */
+const HOUSE_SHADERS: [string, string, string[]][] = [
+  ['walls', S.wallFragment, []],
+  ['walls-institutions', S.wallFragment, ['WALL_INSTITUTIONS']],
+  ['facades', S.facadeFragment, []],
+  ['details', S.detailFragment, []]
+]
+
+/** Every shader of the dressed model, for the compile checks (tools/fxc). */
+export const DRESS_SHADERS = [
+  ...DRESS_FAMILIES.map((f) => ({ name: `dress-${f}`, vertexShader: dressVertex, fragmentShader: dressFragment(f) })),
+  ...HOUSE_SHADERS.map(([name, fs, families]) => ({ name: `dress-${name}`, vertexShader: S.wallVertex, fragmentShader: dressedVariant(S.shaderVariant(fs, families)) }))
+]

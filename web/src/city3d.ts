@@ -608,7 +608,7 @@ export class City3D implements CustomLayerInterface {
     this.dresser ??= new PhotoDressing(this.uniforms, this.project)
     this.scene.updateMatrixWorld(true)
     this.dresser
-      .set(d, [...this.pickables.map((q) => q.mesh), ...this.extras])
+      .set(d, [...this.pickables.map((q) => q.mesh), ...this.extras], this.renderer)
       .then(() => {
         if (this.dressWanted !== d?.id) return
         this.onDress?.(this.dresser?.dressing)
