@@ -23,6 +23,7 @@ import json
 import math
 import re
 import unicodedata
+from collections import Counter
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable
@@ -481,6 +482,12 @@ def download_layer(druid: str, stem: str, log: Callable[[str], Any]) -> Path:
 # ---------------------------------------------------------- segmentation
 
 INK_SHARE = 0.15
+# A wall drawing whose closed outline covers less than this share of its hull is
+# open on a side (`walled_area`).
+OPEN_SHARE = 0.6
+# The thin lines that may close it are looked for in the drawing's box grown by
+# this share of its size (`thin_lines`).
+THIN_BOX_GROW = 0.03
 """A pink cluster inside an ink drawing whose box covers less than this share
 of the drawing's box is a stray mark or a single washed room, not the
 building: the sheet is read from its walls. (On the Cité the fragments cover
@@ -549,9 +556,8 @@ def ink_walls(L, paper_l: int):
     return cv2.morphologyEx(dark, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
 
 
-def walled_area(walls):
-    """The area a wall drawing encloses: walls closed over door gaps, filled;
-    the convex hull when the closed walls still leave it open."""
+def closed_shape(walls):
+    """The walls closed over door gaps: (main outline, its hull, area share)."""
     import cv2
     import numpy as np
 
@@ -561,12 +567,56 @@ def walled_area(walls):
         return None
     main = max(contours, key=cv2.contourArea)
     hull = cv2.convexHull(main)
+    return main, hull, cv2.contourArea(main) / max(cv2.contourArea(hull), 1.0)
+
+
+def thin_lines(walls, dark, box):
+    """The walls with the thin lines drawn inside the drawing's box that join them.
+
+    A side drawn as a thin double line (a shop front, a wall onto the yard) is
+    narrower than the walls `ink_walls` keeps, so the walls alone stay open on
+    that side. The lines are kept only inside the drawing's box, grown by
+    THIN_BOX_GROW of its size, so that the neighbours' walls and the margin's
+    notes stay out.
+    """
+    import cv2
+    import numpy as np
+
+    x, y, w, h = box
+    g = int(THIN_BOX_GROW * max(w, h))
+    inside = np.zeros_like(dark)
+    inside[max(0, y - g) : y + h + g, max(0, x - g) : x + w + g] = 255
+    both = cv2.bitwise_or(walls, cv2.bitwise_and(dark, inside))
+    _, labels = cv2.connectedComponents(cv2.dilate(both, np.ones((3, 3), np.uint8)), 8)
+    joined = np.isin(labels, np.unique(labels[walls > 0]))
+    return (joined & (both > 0)).astype(np.uint8) * 255
+
+
+def walled_area(walls, dark=None, box=None):
+    """The area a wall drawing encloses: walls closed over door gaps, filled.
+
+    When the walls leave the shape open (its outline covers less than
+    OPEN_SHARE of its hull), the thin lines that join them inside the
+    drawing's box are added (`thin_lines`, when `dark` and `box` are given),
+    and failing that the convex hull is taken. The hull of an open drawing cuts
+    a diagonal through the rooms whose side was drawn thin: rue des Marmousets
+    n°15, rue de la Pelleterie n°9 and rue de Perpignan n°11 were read so.
+    """
+    import cv2
+    import numpy as np
+
+    shape = closed_shape(walls)
+    if shape is None:
+        return None
+    if shape[2] < OPEN_SHARE and dark is not None and box is not None:
+        shape = closed_shape(thin_lines(walls, dark, box)) or shape
+    main, hull, share = shape
     filled = np.zeros_like(walls)
-    cv2.drawContours(filled, [hull if cv2.contourArea(main) < 0.6 * cv2.contourArea(hull) else main], -1, 255, thickness=-1)
+    cv2.drawContours(filled, [hull if share < OPEN_SHARE else main], -1, 255, thickness=-1)
     return filled
 
 
-def segment(path: Path):
+def segment(path: Path, thin: bool = False):
     """Return (property_mask, built_mask, bbox, walls_only, how) for a sheet, or None.
 
     Colour is measured against the sheet's own paper (Lab a* and b* minus
@@ -576,7 +626,8 @@ def segment(path: Path):
     Some sheets have no wash: the walls are drawn in ink only. When the pink
     found is missing, runs into the margin, or is a small fragment inside the
     ink drawing (INK_SHARE), the walled area is the building (`how` is
-    SEGMENT_INK and `walls_only` is True).
+    SEGMENT_INK and `walls_only` is True). With `thin`, walls left open on a
+    side are closed by the thin lines that join them (`walled_area`).
     """
     import cv2
     import numpy as np
@@ -601,7 +652,8 @@ def segment(path: Path):
     walls = ink_walls(L, paper_l)
     ink = biggest_cluster(walls, 25)
     if ink is not None and not touches_edge(ink[1], pink.shape):
-        enclosed = walled_area(cv2.bitwise_and(walls, ink[0]))
+        dark = (L < paper_l - 60).astype(np.uint8) * 255 if thin else None
+        enclosed = walled_area(cv2.bitwise_and(walls, ink[0]), dark, ink[1])
         if enclosed is not None and (found is None or stray_mark(found[1], ink[1])):
             x, y, w, h = ink[1]
             pad = 10
@@ -1074,7 +1126,7 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
 
     out_dir = CACHE / "plans"
     out_dir.mkdir(parents=True, exist_ok=True)
-    features, stats = [], {"no parcel match": 0, "no drawing found": 0, "poor fit": 0, "traced": 0, "image missing": 0, "wrong scale": 0, "turned": 0, "turned back": 0, "ink read in part": 0, "open yard": 0, "own scale": 0, "scan of another house": 0}
+    features, stats = [], {"no parcel match": 0, "no drawing found": 0, "poor fit": 0, "traced": 0, "image missing": 0, "wrong scale": 0, "turned": 0, "turned back": 0, "ink read in part": 0, "open yard": 0, "own scale": 0, "scan of another house": 0, "thin lines": 0}
     for p in plans:
         if p.id not in matches or any(pid not in parcels for pid in matches[p.id][0]):
             stats["no parcel match"] += 1
@@ -1093,107 +1145,131 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
             except Exception:
                 stats["image missing"] += 1
                 continue
+
+        def try_reading(seg, counts: Counter) -> dict | None:
+            """Fit one reading of the sheet; the footprint as a feature, or None."""
+            prop_mask, built_mask, _, walls_only, drawing = seg
+            outline = mask_polygons(prop_mask, 3.0)
+            built = mask_polygons(built_mask, 2.0)
+
+            def at_own_scale() -> Fit | None:
+                return fit_at_own_scale(
+                    outline, parcels[pid], sheet_m_per_px(p.long_cm, p.scale, max(prop_mask.shape[:2])), built, atlas_part(parcels[pid])
+                )
+
+            fit = register(outline, parcels[pid])
+            placed = "overlap"
+            if built is not None and drawing == SEGMENT_PINK and (fit is None or fit.iou < MIN_IOU):
+                # Perhaps an open yard left out of the drawing: try it at the sheet's own scale.
+                yard = at_own_scale()
+                if yard:
+                    fit, placed = yard, "inside"
+                    counts["open yard"] += 1
+            if fit is None or built is None or (fit.iou < MIN_IOU and placed == "overlap"):
+                counts["poor fit"] += 1
+                return None
+            sheet_m = fit.scale * max(prop_mask.shape[:2])
+            if drawing == SEGMENT_INK and sheet_m > MAX_INK_SHEET_M:
+                counts["poor fit"] += 1
+                return None
+            scale = fitted_scale(sheet_m, p.long_cm)
+            if not scale_holds(scale, p.scale):
+                # Fitting these at the sheet's own scale does not help: of the 11
+                # Cité sheets rejected so, 10 fitted at 1.6 to 4.7 times the
+                # sheet's scale, a drawing read in part (a pink patch in a sheet
+                # washed grey, ink walls read as a hull) far too small to cover
+                # its parcel, and one (rue des Marmousets n°20) at 0.6 times, a
+                # drawing larger than its parcel. None holds inside its parcel.
+                counts["poor fit"] += 1
+                counts["wrong scale"] += 1
+                return None
+            if placed == "overlap":
+                straight = straighten(outline, parcels[pid], fit)
+                if straight is None:
+                    # The overlap is best only askew: the drawing differs a little
+                    # from the parcel, and taking the size from the areas lets it
+                    # settle turned. Try it again at the sheet's own scale.
+                    straight = at_own_scale()
+                    if straight is None:
+                        counts["poor fit"] += 1
+                        counts["turned"] += 1
+                        return None
+                    placed = "own scale"
+                    counts["own scale"] += 1
+                    sheet_m = straight.scale * max(prop_mask.shape[:2])
+                    scale = fitted_scale(sheet_m, p.long_cm)
+                fit = straight
+            if fit.turned_back and drawing == SEGMENT_INK:
+                # A reading of the ink walls that fits only once turned back is
+                # rejected. When the walls on one side are too pale or broken to
+                # read, the walled area falls back on a hull whose diagonal cuts
+                # through the rooms, and the best overlap comes out askew. On the
+                # Cité all four such fits were read in part, checked by eye: rue des
+                # Marmousets n°15 and rue Chanoinesse n°8 (traced before this
+                # check), rue de la Pelleterie n°9 and rue de Perpignan n°11.
+                counts["poor fit"] += 1
+                counts["ink read in part"] += 1
+                return None
+            if fit.turned_back:
+                counts["turned back"] += 1
+            footprint = place(to_math(built), fit).intersection(parcels[pid].buffer(0.5))
+            if footprint.is_empty:
+                counts["poor fit"] += 1
+                return None
+            counts["traced"] += 1
+            features.append(
+                {
+                    "type": "Feature",
+                    "properties": {
+                        "parcel": pid,
+                        "plan": p.id,
+                        "address": p.adresse.replace("Paris - ", ""),
+                        "cote": p.cote,
+                        "url": p.url,
+                        "iou": fit.iou,
+                        "match": how,
+                        "year": p.year,
+                        "walls_only": walls_only,
+                        "drawing": drawing,
+                        "sheet_m": round(sheet_m),
+                        "scale": round(scale) if scale else None,
+                        "turn": fit.turn,
+                        "turned_back": fit.turned_back or None,
+                        "placed": placed,
+                        "inside": fit.inside,
+                        "covered": fit.covered,
+                        "along": fit.along,
+                        "ways": fit.ways if placed != "overlap" else None,
+                        "built_share": round(footprint.area / parcels[pid].area, 2),
+                    },
+                    "geometry": mapping(transform(l93_to_wgs, footprint)),
+                }
+            )
         seg = segment(img)
         if seg is None:
             stats["no drawing found"] += 1
             continue
-        prop_mask, built_mask, _, walls_only, drawing = seg
-        outline = mask_polygons(prop_mask, 3.0)
-        built = mask_polygons(built_mask, 2.0)
-
-        def at_own_scale() -> Fit | None:
-            return fit_at_own_scale(
-                outline, parcels[pid], sheet_m_per_px(p.long_cm, p.scale, max(prop_mask.shape[:2])), built, atlas_part(parcels[pid])
-            )
-
-        fit = register(outline, parcels[pid])
-        placed = "overlap"
-        if built is not None and drawing == SEGMENT_PINK and (fit is None or fit.iou < MIN_IOU):
-            # Perhaps an open yard left out of the drawing: try it at the sheet's own scale.
-            yard = at_own_scale()
-            if yard:
-                fit, placed = yard, "inside"
-                stats["open yard"] += 1
-        if fit is None or built is None or (fit.iou < MIN_IOU and placed == "overlap"):
-            stats["poor fit"] += 1
-            continue
-        sheet_m = fit.scale * max(prop_mask.shape[:2])
-        if drawing == SEGMENT_INK and sheet_m > MAX_INK_SHEET_M:
-            stats["poor fit"] += 1
-            continue
-        scale = fitted_scale(sheet_m, p.long_cm)
-        if not scale_holds(scale, p.scale):
-            # Fitting these at the sheet's own scale does not help: of the 11
-            # Cité sheets rejected so, 10 fitted at 1.6 to 4.7 times the
-            # sheet's scale, a drawing read in part (a pink patch in a sheet
-            # washed grey, ink walls read as a hull) far too small to cover
-            # its parcel, and one (rue des Marmousets n°20) at 0.6 times, a
-            # drawing larger than its parcel. None holds inside its parcel.
-            stats["poor fit"] += 1
-            stats["wrong scale"] += 1
-            continue
-        if placed == "overlap":
-            straight = straighten(outline, parcels[pid], fit)
-            if straight is None:
-                # The overlap is best only askew: the drawing differs a little
-                # from the parcel, and taking the size from the areas lets it
-                # settle turned. Try it again at the sheet's own scale.
-                straight = at_own_scale()
-                if straight is None:
-                    stats["poor fit"] += 1
-                    stats["turned"] += 1
-                    continue
-                placed = "own scale"
-                stats["own scale"] += 1
-                sheet_m = straight.scale * max(prop_mask.shape[:2])
-                scale = fitted_scale(sheet_m, p.long_cm)
-            fit = straight
-        if fit.turned_back and drawing == SEGMENT_INK:
-            # A reading of the ink walls that fits only once turned back is
-            # rejected. When the walls on one side are too pale or broken to
-            # read, the walled area falls back on a hull whose diagonal cuts
-            # through the rooms, and the best overlap comes out askew. On the
-            # Cité all four such fits were read in part, checked by eye: rue des
-            # Marmousets n°15 and rue Chanoinesse n°8 (traced before this
-            # check), rue de la Pelleterie n°9 and rue de Perpignan n°11.
-            stats["poor fit"] += 1
-            stats["ink read in part"] += 1
-            continue
-        if fit.turned_back:
-            stats["turned back"] += 1
-        footprint = place(to_math(built), fit).intersection(parcels[pid].buffer(0.5))
-        if footprint.is_empty:
-            stats["poor fit"] += 1
-            continue
-        stats["traced"] += 1
-        features.append(
-            {
-                "type": "Feature",
-                "properties": {
-                    "parcel": pid,
-                    "plan": p.id,
-                    "address": p.adresse.replace("Paris - ", ""),
-                    "cote": p.cote,
-                    "url": p.url,
-                    "iou": fit.iou,
-                    "match": how,
-                    "year": p.year,
-                    "walls_only": walls_only,
-                    "drawing": drawing,
-                    "sheet_m": round(sheet_m),
-                    "scale": round(scale) if scale else None,
-                    "turn": fit.turn,
-                    "turned_back": fit.turned_back or None,
-                    "placed": placed,
-                    "inside": fit.inside,
-                    "covered": fit.covered,
-                    "along": fit.along,
-                    "ways": fit.ways if placed != "overlap" else None,
-                    "built_share": round(footprint.area / parcels[pid].area, 2),
-                },
-                "geometry": mapping(transform(l93_to_wgs, footprint)),
-            }
-        )
+        counts: Counter = Counter()
+        feature = try_reading(seg, counts)
+        if feature is None and seg[4] == SEGMENT_INK:
+            # The walls may be open on a side drawn thin: read them again
+            # closed by the thin lines (`walled_area`). Tried only when the
+            # walls alone fail, since the hull of an open street front is the
+            # better reading on the sheets traced so (place Dauphine n°27, rue
+            # de la Lanterne n°11 to 15, quai des Orfèvres n°74 and 76).
+            again = segment(img, thin=True)
+            if again is not None and (again[0] != seg[0]).any():
+                retry: Counter = Counter()
+                feature = try_reading(again, retry)
+                if feature is not None:
+                    counts = retry
+                    counts["thin lines"] += 1
+                    feature["properties"]["thin_lines"] = True
+        for k, v in counts.items():
+            stats[k] += v
+        if feature is not None:
+            stats["traced"] += 1
+            features.append(feature)
     out = traced_path(area)
     out.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(
