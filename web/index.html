@@ -47,12 +47,13 @@
         <button id="walk-photo" type="button" class="walk-photo" hidden></button>
         <p id="walk-dressed" class="walk-dressed" hidden></p>
         <p class="walk-look"><button id="walk-look" type="button" class="walk-look-btn" aria-pressed="true">Period look</button><span id="walk-look-note"></span></p>
-        <p class="walk-help"><span class="walk-help-keys">Arrow keys or W A S D to walk · Shift to go faster · drag to look around and up · Esc to stop</span><span class="walk-help-touch">Hold an arrow to walk · drag the view to look around</span></p>
+        <p class="walk-help"><span class="walk-help-keys"><span id="walk-keys">W A S D</span> or arrows to walk · <span id="walk-keys-turn">Q E</span> to turn · Shift to run · drag to look around · Esc to stop</span><span class="walk-help-touch">Hold an arrow to walk or turn · drag the view to look around</span></p>
         <div class="walk-pad" role="group" aria-label="Walk">
-          <button type="button" data-key="arrowup" class="walk-up" aria-label="Walk forward">▲</button>
-          <button type="button" data-key="arrowleft" class="walk-left" aria-label="Turn left">◀</button>
-          <button type="button" data-key="arrowdown" class="walk-down" aria-label="Walk back">▼</button>
-          <button type="button" data-key="arrowright" class="walk-right" aria-label="Turn right">▶</button>
+          <button type="button" data-move="forward" class="walk-up" aria-label="Walk forward">▲</button>
+          <button type="button" id="walk-run" class="walk-run" aria-pressed="false" title="Keep the faster pace">Run</button>
+          <button type="button" data-move="turn-left" class="walk-left" aria-label="Turn left">◀</button>
+          <button type="button" data-move="back" class="walk-down" aria-label="Walk back">▼</button>
+          <button type="button" data-move="turn-right" class="walk-right" aria-label="Turn right">▶</button>
         </div>
         <button id="walk-stop" type="button" class="tb-btn">Stop walking</button>
       </div>
