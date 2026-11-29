@@ -339,6 +339,7 @@ function ensureCity(): Promise<void> {
       map.addLayer(layer, map.getLayer('photo-frames') ? 'photo-frames' : undefined)
       city = layer
       city.setYear(state.year)
+      city.setPeriod(period.current?.scene ?? 0)
       city.setVisible(model.active)
       model.setHideFocus(true)
       walker.extraBlock = (p) => city?.isBlocked(p, state.year) ?? false
@@ -441,6 +442,8 @@ let periodOn = true
 function updatePeriod() {
   const look = walker.active && periodOn ? periodLook(state.year) : null
   period.set(look)
+  city?.setPeriod(look?.scene ?? 0)
+  model.setPeriodSky((look?.scene ?? 0) > 0)
   lookBtn.setAttribute('aria-pressed', String(periodOn))
   lookNote.textContent = look ? periodLabel(look) : periodOn ? 'Today’s colours: no tint after 2000' : ''
 }

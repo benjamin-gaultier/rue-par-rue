@@ -115,12 +115,27 @@ const SKY = {
   'atmosphere-blend': 0
 }
 
+/**
+ * The sky of the period look (periodlook.ts): almost white, as on the
+ * photographs of the time, whose blue-sensitive plates were overexposed
+ * by the sky long before the street was exposed.
+ */
+const PERIOD_SKY = {
+  ...SKY,
+  'sky-color': '#f1efe9',
+  'horizon-color': '#f4f2ed',
+  'fog-color': '#e9e6df',
+  'sky-horizon-blend': 0.9
+}
+
 export class Model3D {
   active = false
   private added = false
   private year = 1836
   /** Buildings drawn in detail by city3d.ts are left out of the plain blocks. */
   private hideFocus = false
+  /** The pale sky of the period look. */
+  private periodSky = false
 
   constructor(
     private map: MapLibreMap,
@@ -165,7 +180,7 @@ export class Model3D {
     }
     map.setLayoutProperty('model', 'visibility', 'visible')
     map.setLight({ anchor: 'map', position: [1.5, 210, 35], intensity: 0.4, color: '#ffffff' })
-    map.setSky(SKY)
+    map.setSky(this.periodSky ? PERIOD_SKY : SKY)
     map.setMaxPitch(85)
     map.setMaxZoom(21)
     map.dragRotate.enable()
@@ -184,6 +199,13 @@ export class Model3D {
     if (!this.added) return
     const filter = modelFilter(year)
     this.map.setFilter('model', this.hideFocus ? (['all', filter, ['!=', ['get', 'focus'], true]] as FilterSpecification) : filter)
+  }
+
+  /** The pale sky of the period look, or the ordinary one. */
+  setPeriodSky(on: boolean) {
+    if (on === this.periodSky) return
+    this.periodSky = on
+    if (this.active) this.map.setSky(on ? PERIOD_SKY : SKY)
   }
 
   setHideFocus(hide: boolean) {

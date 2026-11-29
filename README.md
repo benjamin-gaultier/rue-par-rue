@@ -172,21 +172,21 @@ Time, from `node tools/baseline/measure.mjs`. "Draw" is one frame drawn and fini
 - Draw times move by a millisecond or two from run to run. Frames were painted every 20 ms in every run, the refresh interval of this PC's screen: none was late. The detailed layer makes 33 or 34 draw calls.
 - No real phone has been measured yet.
 
-On Windows, Chrome compiles every shader with Direct3D's FXC compiler before the first 3D frame. `python -I tools/fxc/check.py` (on a Windows PC, see [tools/fxc/README.md](tools/fxc/README.md)) compiles all 29 fragment shaders the app draws the same way, on a 1 MB stack, and fails when one takes more than 5 seconds. On 2026-11-21 (AMD Ryzen 7 5700X, d3dcompiler_47 10.0.26100.9711) the first 19 took 8.6 s in all, with no stack overflow. The nine that dress the model from a photograph (2026-11-28) take 5.5 s together: the dressed variants of the house shaders cost 0.07–0.22 s more than the house shaders themselves (dress-facades, the slowest, 2.37 s). They are compiled in the background (`compileAsync`) when a dressed year is first shown, and the model keeps its own colours until they are ready:
+On Windows, Chrome compiles every shader with Direct3D's FXC compiler before the first 3D frame. `python -I tools/fxc/check.py` (on a Windows PC, see [tools/fxc/README.md](tools/fxc/README.md)) compiles all 29 fragment shaders the app draws the same way, on a 1 MB stack, and fails when one takes more than 5 seconds. On 2026-11-21 (AMD Ryzen 7 5700X, d3dcompiler_47 10.0.26100.9711) the first 19 took 8.6 s in all, with no stack overflow. The nine that dress the model from a photograph (2026-11-28) take 5.5 s together: the dressed variants of the house shaders cost 0.07–0.22 s more than the house shaders themselves (dress-facades, the slowest, 2.37 s). They are compiled in the background (`compileAsync`) when a dressed year is first shown, and the model keeps its own colours until they are ready. The period look's worn plaster (2026-11-29) adds about 0.2 s to facades and dress-facades (222 and 252 slots), and a few slots to details, ground and pavement; all 29 take 14.2 to 14.4 s, against 13.8 s before:
 
 | Shader | HLSL kB | Compile s | Instruction slots |
 | --- | ---: | ---: | ---: |
 | walls-landmarks | 60 | 2.52 | 4,679 |
-| facades | 55 | 2.20 | 2,748 |
-| details | 38 | 1.27 | 1,846 |
+| facades | 57 | 2.22 | 2,982 |
+| details | 38 | 1.23 | 1,849 |
 | walls-bridges | 41 | 1.12 | 2,473 |
 | walls-institutions | 28 | 0.50 | 1,551 |
 | walls | 22 | 0.38 | 1,231 |
 | decal | 11 | 0.15 | 757 |
 | roofs | 18 | 0.15 | 703 |
-| the 11 others | 1–6 each | 0.35 in all | 21–361 each |
-| dress-facades | 61 | 2.37 | 2,941 |
-| dress-details | 44 | 1.38 | 2,048 |
+| the 12 others | 1–6 each | 0.38 in all | 6–417 each |
+| dress-facades | 63 | 2.39 | 3,193 |
+| dress-details | 44 | 1.37 | 2,051 |
 | dress-bridge | 28 | 0.58 | 1,368 |
 | dress-walls-institutions | 34 | 0.58 | 1,752 |
 | dress-walls | 29 | 0.45 | 1,432 |
@@ -282,6 +282,8 @@ Seen but not drawn: horse trams (320043333) and heavy stone drays (fardiers, 320
 In the 3D view the archive photographs stand as picture frames where they were taken, from the years around the one you pick. Buildings hide the frames behind them, the frames turn to face you, and photos sharing a spot become one frame with a count. Click a frame to open the photo.
 
 **Walk the streets** puts the camera about 2 m above the ground. Use the arrow keys or W A S D (Shift to go faster) and drag to look around and up. Buildings standing in the chosen year block the way, so changing the year changes the streets you can walk; if a building appears where you stand, you step out to the nearest open ground. Looking above the horizon uses MapLibre's experimental pitch beyond 90° with an unclamped camera centre.
+
+While walking, the view is shown like the photographs of the chosen year (the **Period look** button switches it off). Before 1907 it is printed in black and white as the plates of the time saw it: collodion was sensitive to blue and nearly blind to red and yellow, so blue sky and pale plaster come out light and ochre and red come out dark. A tone curve gives the soft blacks and creamy whites of albumen prints, measured on Marville's views of the Cité (blacks at about 0.13, whites at 0.85 to 0.9, warm mid-tones), and a slight blur, grain, the paper's uneven density and darker corners finish the print. The print is an SVG filter and three layers over the map's canvas (`web/src/periodlook.ts`): it costs no shader. Up to 1907 the scene itself is also dressed like the photographs: plaster stained, streaked and patched where the render has fallen, grime splashed up from the street, deeper shade in the lower floors of narrow streets, muddy setts and kerbs, and the pale, overexposed sky of blue-sensitive plates. These are generic, the same kinds of wear on every house, drawn by the shaders; the walk bar says it is a display effect, not part of the data. Later years get the grain and tint of their photographs (autochromes, black-and-white then colour film); 2000 on is shown as it is.
 
 WebGL can only draw images served with CORS headers. Albert-Kahn images load from the museum's portal; Paris Musées images come from small same-origin thumbnails (`python -m rpr thumbs --area cite`, 1,068 images, 7.6 MB, CC0).
 

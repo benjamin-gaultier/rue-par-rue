@@ -24,6 +24,8 @@ uniform vec3 u_fog;
 // The cathedral's west front: centre (xy) and axis toward the east (zw); half its width.
 uniform vec4 u_front;
 uniform float u_frontHalf;
+// The period look (periodlook.ts): 0 off, 1 the scene worn and lit like the photographs of the time.
+uniform float u_period;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 p) {
@@ -43,6 +45,11 @@ float edgeFade(vec2 xy) {
 vec3 haze(vec3 col, vec3 world) {
   float d = length(world - u_camera);
   return mix(col, u_fog, smoothstep(350.0, 1800.0, d) * 0.85);
+}
+// Light on a facade at height z: darker toward the street. In the period look, more and
+// higher, as the narrow streets of the photographs keep their ground floors in shade.
+float streetShade(float z) {
+  return mix(mix(0.74, 0.6, u_period), 1.0, smoothstep(0.0, mix(3.0, 7.0, u_period), z));
 }
 float bayWidth(float st, float seed) {
   if (st < 0.5) return 2.2 + seed * 0.7;
@@ -660,6 +667,22 @@ vec3 shopColour(float h) {
   return vec3(0.33, 0.22, 0.14);
 }
 
+// The period look: plaster as worn as in the photographs of the 1860s, as a factor on the
+// wall's colour. Stains at two scales, patches where the render has fallen, rain streaks,
+// a fine mottle, and grime splashed up from the street to an uneven line.
+float worn(float u, float z, float seed, float detail) {
+  vec2 q = vec2(u, z) + seed * 37.0;
+  float stain = 0.6 * noise(q * 0.35) + 0.4 * noise(q * 1.3);
+  float fallen = smoothstep(0.76, 0.8, noise(q * vec2(0.9, 0.6) + 11.0) + 0.2 * noise(q * 2.0) - 0.1) * detail;
+  float streak = noise(vec2(q.x * 1.9, q.y * 0.12));
+  float grime = smoothstep(0.6, 2.4, z - 0.9 * noise(vec2(q.x * 0.8, 3.0)));
+  float w = 1.0 - 0.22 * smoothstep(0.38, 0.8, stain);
+  w *= 1.0 - fallen * (0.15 + 0.2 * noise(q * 9.0));
+  w *= 1.0 - 0.14 * streak * detail;
+  w *= 0.94 + 0.12 * detail * noise(q * 5.0);
+  return w * mix(0.74, 1.0, grime);
+}
+
 void main() {
   float u = v_a.x, z = v_a.y, L = v_a.z, flags = v_a.w;
   float st = v_b.x, seed = v_b.y, eave = v_b.z, fh = v_b.w;
@@ -701,6 +724,7 @@ void main() {
   // Coal soot darkened Paris from the mid-19th century until the cleaning campaigns of the 1960s.
   float soot = smoothstep(1830.0, 1890.0, u_year) * (1.0 - smoothstep(1960.0, 1980.0, u_year));
   wall = mix(wall, vec3(dot(wall, vec3(0.3, 0.4, 0.3))) * 0.84, 0.35 * soot);
+  if (u_period > 0.0) wall *= mix(1.0, worn(u, z, seed, detail), u_period);
   vec3 col = wall;
   float glass = 0.0;
 
@@ -1081,7 +1105,7 @@ void main() {
   col = mix(col, col * 0.86, (1.0 - detail) * step(flags, 0.5) * step(1.6, L) * step(3.0, z));
 
   float light = 0.62 + 0.48 * max(dot(nrm, u_sun), 0.0);
-  light *= mix(0.74, 1.0, smoothstep(0.0, 3.0, z));
+  light *= streetShade(z);
   col *= light * ao;
   float a = edgeFade(v_world.xy);
   if (a < 0.02) discard;
@@ -1411,7 +1435,7 @@ void main() {
   float fres = pow(1.0 - max(dot(N, view), 0.0), 2.0);
   col = mix(col, mix(vec3(0.10, 0.12, 0.14), vec3(0.50, 0.58, 0.66), 0.25 + 0.5 * fres), glass * detail);
   float light = 0.62 + 0.48 * max(dot(nrm, u_sun), 0.0);
-  light *= mix(0.74, 1.0, smoothstep(0.0, 3.0, v_world.z));
+  light *= streetShade(v_world.z);
   col *= mix(light * ao, 1.0, emissive);
   float a = edgeFade(v_world.xy);
   if (a < 0.02) discard;
@@ -1447,6 +1471,8 @@ void main() {
   // Dirt and wear at a larger scale.
   col *= 0.88 + 0.2 * noise(p * 0.08) - 0.06 * noise(p * 0.9);
   if (v_kind > 0.5) col *= 1.04; // bridge decks
+  // The period look: setts darkened by mud and wet, unevenly, as in the photographs.
+  col *= mix(1.0, 0.72 + 0.3 * noise(p * 0.22) + 0.08 * noise(p * 2.1), u_period);
   col *= 0.6 + 0.48 * max(u_sun.z, 0.0);
   float a = edgeFade(p) * 0.97;
   if (a < 0.02) discard;
