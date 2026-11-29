@@ -72,26 +72,27 @@
     "standing": 1606,
     "later": 813,
     "reconstructed": 5282,
-    "traced": 95,
-    "atlas": 2223,
+    "traced": 96,
+    "atlas": 2222,
     "license": "Vasserot parcels and block atlas buildings: ODbL (ALPAGE). APUR buildings: ODbL.",
-    "updated_at": "2026-11-28T19:09:43Z"
+    "updated_at": "2026-11-29T11:34:53Z"
   },
   "traced_cite": {
     "area": "cite",
     "no parcel match": 41,
     "no drawing found": 0,
-    "poor fit": 94,
-    "traced": 119,
+    "poor fit": 93,
+    "traced": 120,
     "image missing": 0,
     "wrong scale": 11,
-    "turned": 7,
+    "turned": 6,
     "turned back": 11,
     "ink read in part": 4,
     "open yard": 9,
+    "own scale": 1,
     "scan of another house": 1,
     "file": "3d/vasserot-traced-cite.geojson",
-    "updated_at": "2026-11-28T19:13:34Z"
+    "updated_at": "2026-11-29T11:25:35Z"
   },
   "thumbs_cite": {
     "area": "cite",

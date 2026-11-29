@@ -275,6 +275,19 @@ def test_fit_inside_refuses_a_drawing_that_does_not_fill_its_parcel():
     assert vp.fit_inside(house, parcel, None) is None
 
 
+def test_fit_at_own_scale_keeps_only_fits_that_hold():
+    pytest.importorskip("cv2")  # [vision] extra; CI installs only [dev,geo]
+    # An L-shaped house turned 20° on the ground, its yard left out; the block atlas says which way round.
+    house = Polygon([(0, 0), (300, 0), (300, 280), (120, 280), (120, 400), (0, 400)])
+    parcel = _ground(Polygon([(0, 0), (300, 0), (300, 400), (0, 400)]), 20)
+    fit = vp.fit_at_own_scale(house, parcel, 0.05, atlas_built=_ground(house, 20).buffer(-0.3))
+    assert fit is not None and abs(fit.scale - 0.05) < 0.003 and fit.turn < 1
+    # A house far smaller than its parcel, or one with no scale, is not placed.
+    small = Polygon([(0, 0), (100, 0), (100, 100), (0, 100)])
+    assert vp.fit_at_own_scale(small, parcel, 0.05) is None
+    assert vp.fit_at_own_scale(house, parcel, None) is None
+
+
 def test_later_addresses_are_read_from_the_old_streets_notes():
     detail = "division ou quartier : Cité ; îlot n°23 ; en fait : 27 rue de la Cité ; propriétaire : Lecler puis Longcosté"
     assert vp.later_addresses(detail) == [("rue de la cite", "27")]

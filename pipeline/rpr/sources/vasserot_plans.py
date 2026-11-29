@@ -122,6 +122,14 @@ STRAIGHTEN_WITHIN = 20.0
 # n°11 (a wing round a garden, covering 0.65) and rue des Marmousets n°3 (walls
 # along 0.64: the parcel holds wings the sheet does not draw) look right but
 # are left out.
+# A fit rejected for its turn is tried the same way, since a drawing a little
+# different from its parcel can settle askew when the fit takes its size from
+# the areas. Of the 7 Cité sheets rejected so, rue Saint-Landry n°4 sits on its
+# parcel at its own scale. The others were looked at: place Dauphine n°14, rue
+# Cocatrix n°16 and rue des Marmousets n°17 draw another shape than the parcel
+# (a rectangle on a slanted parcel, a long one on a squarish one); rue
+# Chanoinesse n°6 and n°22 are read as the hull of a thin wash; rue du
+# Milieu-des-Ursins n°1 falls just short (walls along 0.695 of the sides).
 INSIDE_SCALES = (0.9, 0.95, 1.0, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3)
 INSIDE_RES_M = 0.1
 MIN_INSIDE = 0.9
@@ -967,6 +975,12 @@ def inside_holds(fit: Fit | None) -> bool:
     )
 
 
+def fit_at_own_scale(outline_px, parcel_m, m_per_px: float | None, built_px=None, atlas_built=None) -> Fit | None:
+    """`fit_inside`, kept only when it `inside_holds`."""
+    fit = fit_inside(outline_px, parcel_m, m_per_px, built_px, atlas_built)
+    return fit if inside_holds(fit) else None
+
+
 # ------------------------------------------------------------------ run
 
 def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | None = None) -> dict:
@@ -1060,7 +1074,7 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
 
     out_dir = CACHE / "plans"
     out_dir.mkdir(parents=True, exist_ok=True)
-    features, stats = [], {"no parcel match": 0, "no drawing found": 0, "poor fit": 0, "traced": 0, "image missing": 0, "wrong scale": 0, "turned": 0, "turned back": 0, "ink read in part": 0, "open yard": 0, "scan of another house": 0}
+    features, stats = [], {"no parcel match": 0, "no drawing found": 0, "poor fit": 0, "traced": 0, "image missing": 0, "wrong scale": 0, "turned": 0, "turned back": 0, "ink read in part": 0, "open yard": 0, "own scale": 0, "scan of another house": 0}
     for p in plans:
         if p.id not in matches or any(pid not in parcels for pid in matches[p.id][0]):
             stats["no parcel match"] += 1
@@ -1086,18 +1100,18 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
         prop_mask, built_mask, _, walls_only, drawing = seg
         outline = mask_polygons(prop_mask, 3.0)
         built = mask_polygons(built_mask, 2.0)
+
+        def at_own_scale() -> Fit | None:
+            return fit_at_own_scale(
+                outline, parcels[pid], sheet_m_per_px(p.long_cm, p.scale, max(prop_mask.shape[:2])), built, atlas_part(parcels[pid])
+            )
+
         fit = register(outline, parcels[pid])
         placed = "overlap"
         if built is not None and drawing == SEGMENT_PINK and (fit is None or fit.iou < MIN_IOU):
             # Perhaps an open yard left out of the drawing: try it at the sheet's own scale.
-            yard = fit_inside(
-                outline,
-                parcels[pid],
-                sheet_m_per_px(p.long_cm, p.scale, max(prop_mask.shape[:2])),
-                built,
-                atlas_part(parcels[pid]),
-            )
-            if inside_holds(yard):
+            yard = at_own_scale()
+            if yard:
                 fit, placed = yard, "inside"
                 stats["open yard"] += 1
         if fit is None or built is None or (fit.iou < MIN_IOU and placed == "overlap"):
@@ -1109,15 +1123,31 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
             continue
         scale = fitted_scale(sheet_m, p.long_cm)
         if not scale_holds(scale, p.scale):
+            # Fitting these at the sheet's own scale does not help: of the 11
+            # Cité sheets rejected so, 10 fitted at 1.6 to 4.7 times the
+            # sheet's scale, a drawing read in part (a pink patch in a sheet
+            # washed grey, ink walls read as a hull) far too small to cover
+            # its parcel, and one (rue des Marmousets n°20) at 0.6 times, a
+            # drawing larger than its parcel. None holds inside its parcel.
             stats["poor fit"] += 1
             stats["wrong scale"] += 1
             continue
         if placed == "overlap":
-            fit = straighten(outline, parcels[pid], fit)
-        if fit is None:
-            stats["poor fit"] += 1
-            stats["turned"] += 1
-            continue
+            straight = straighten(outline, parcels[pid], fit)
+            if straight is None:
+                # The overlap is best only askew: the drawing differs a little
+                # from the parcel, and taking the size from the areas lets it
+                # settle turned. Try it again at the sheet's own scale.
+                straight = at_own_scale()
+                if straight is None:
+                    stats["poor fit"] += 1
+                    stats["turned"] += 1
+                    continue
+                placed = "own scale"
+                stats["own scale"] += 1
+                sheet_m = straight.scale * max(prop_mask.shape[:2])
+                scale = fitted_scale(sheet_m, p.long_cm)
+            fit = straight
         if fit.turned_back and drawing == SEGMENT_INK:
             # A reading of the ink walls that fits only once turned back is
             # rejected. When the walls on one side are too pale or broken to
@@ -1158,7 +1188,7 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
                     "inside": fit.inside,
                     "covered": fit.covered,
                     "along": fit.along,
-                    "ways": fit.ways if placed == "inside" else None,
+                    "ways": fit.ways if placed != "overlap" else None,
                     "built_share": round(footprint.area / parcels[pid].area, 2),
                 },
                 "geometry": mapping(transform(l93_to_wgs, footprint)),
