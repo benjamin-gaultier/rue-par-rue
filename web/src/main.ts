@@ -576,7 +576,7 @@ function showBuilding(p: ModelProps, at: [number, number]) {
   }
   buildingPopup.setLngLat(at).setDOMContent(box).addTo(map)
   // Who lived or kept shop there, once the directories have loaded.
-  const id = (p as { id?: string }).id
+  const id = p.part_of ?? (p as { id?: string }).id
   void loadDirectories(BASE + AREA.files.directories).then((dirs) => {
     const card = dirs && describeListings(dirs, id)
     if (!card || !box.isConnected) return

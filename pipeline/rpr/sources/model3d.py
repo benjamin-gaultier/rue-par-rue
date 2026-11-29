@@ -29,6 +29,7 @@ from typing import Any, Callable
 
 from rpr import net, paths
 from rpr.areas import AREAS, area_file, manifest_file  # AREAS: other modules import it from here
+from rpr.sources import arcole1837
 
 
 # APUR roof codes (c_forme_toit): 1 flat, 2 two-pitch tile, 3 two-pitch small-scale,
@@ -571,6 +572,13 @@ def build(area: str, log: Callable[[str], Any] = print) -> dict:
     traced = load_traced(area, to_l93)
     used_traced = 0
     from_l93 = Transformer.from_crs(2154, 4326, always_xy=True).transform
+    arcole, cut_back = arcole1837.band(), 0
+
+    def feature(props: dict, metric_geom) -> dict:
+        geom = transform(from_l93, metric_geom)
+        focus = bool(focus_box is not None and geom.intersects(focus_box))
+        return {"type": "Feature", "properties": props | {"focus": focus}, "geometry": mapping(geom)}
+
     for sr in reader.iterShapeRecords():
         if sr.shape.shapeType == 0 or not sr.shape.points:
             continue
@@ -640,42 +648,48 @@ def build(area: str, log: Callable[[str], Any] = print) -> dict:
                 lots_count[lots] = lots_count.get(lots, 0) + 1
         last = 0  # the year the parcel's last house came down
         for n, piece in enumerate(pieces):
-            geom = transform(from_l93, piece)
             house = key if len(pieces) == 1 else f"{key}:{n}"
             life = dater.date(key, piece, rec.get("QUARTIER"))
-            reconstructed.append(
-              {
-                  "type": "Feature",
-                  "properties": {
-                      "kind": "reconstructed",
-                      "height": estimated_height(house),
-                      "period": "standing in 1836, since demolished",
-                      **life,
-                      "source": (
-                          "Footprint traced from Vasserot's plan of the building; height estimated"
-                          if trace is not None
-                          else "Built part of the parcel in Vasserot's block atlas (1810–1836); height estimated"
-                          if from_atlas is not None
-                          else "Vasserot cadastre parcel (1810–1836); height estimated"
-                      ),
-                      "id": f"vasserot:{house}",
-                      "quartier": rec.get("QUARTIER") or None,
-                      "name": fix_text(rec.get("NOM_CODE2")) or None,
-                      "ring": ring,
-                      "traced": trace is not None,
-                      "atlas": from_atlas is not None,
-                      **({"lots": lots} if lots else {}),
-                      # Pre-Haussmann houses: pitched roofs, mostly tile.
-                      "roof": "gable",
-                      "roof_material": "tile",
-                      "landmark": False,
-                      "focus": bool(focus_box is not None and geom.intersects(focus_box)),
-                      **({k: trace[k] for k in ("address", "plan_url", "iou")} if trace else {}),
-                  },
-                  "geometry": mapping(geom),
-              }
-            )
-            last = max(last, life["until"])
+            props = {
+                "kind": "reconstructed",
+                "height": estimated_height(house),
+                "period": "standing in 1836, since demolished",
+                **life,
+                "source": (
+                    "Footprint traced from Vasserot's plan of the building; height estimated"
+                    if trace is not None
+                    else "Built part of the parcel in Vasserot's block atlas (1810–1836); height estimated"
+                    if from_atlas is not None
+                    else "Vasserot cadastre parcel (1810–1836); height estimated"
+                ),
+                "id": f"vasserot:{house}",
+                "quartier": rec.get("QUARTIER") or None,
+                "name": fix_text(rec.get("NOM_CODE2")) or None,
+                "ring": ring,
+                "traced": trace is not None,
+                "atlas": from_atlas is not None,
+                **({"lots": lots} if lots else {}),
+                # Pre-Haussmann houses: pitched roofs, mostly tile.
+                "roof": "gable",
+                "roof_material": "tile",
+                "landmark": False,
+                **({k: trace[k] for k in ("address", "plan_url", "iou")} if trace else {}),
+            }
+            # The rue d'Arcole's widening of 1837 cut some houses back: the
+            # whole house stands until then, its back part after.
+            back = arcole1837.cut(key, piece, arcole)
+            if back is not None:
+                cut_back += 1
+                note = arcole1837.TAKEN_NOTE if back.is_empty else arcole1837.FRONT_NOTE
+                props |= {"until": arcole1837.YEAR, "until_basis": "reasoned", "until_note": note}
+            elif arcole1837.crosses_kept(key, piece, arcole):
+                props["until_note"] = f"{life.get('until_note', '')} {arcole1837.KEPT_NOTE}".strip()
+            reconstructed.append(feature(props, piece))
+            if back is not None and not back.is_empty:
+                after = props | life | {"from": arcole1837.YEAR, "id": f"vasserot:{house}:{arcole1837.YEAR}", "part_of": f"vasserot:{house}"}
+                after["until_note"] = f"{life.get('until_note', '')} {arcole1837.BACK_NOTE}".strip()
+                reconstructed.append(feature(after, back))
+            last = max(last, arcole1837.YEAR if back is not None and back.is_empty else life["until"])
         # A later building on the parcel appears only once its last house is gone.
         reconstructed_shapes.append((footprint, last))
     for f in institutions:
@@ -726,6 +740,7 @@ def build(area: str, log: Callable[[str], Any] = print) -> dict:
                 if f["properties"]["from"] < until and g.intersection(old).area / g.area > 0.2:
                     f["properties"]["from"] = until
     log(f"model3d: years of demolition: {dict(sorted(dater.counts.items()))}")
+    log(f"model3d: {cut_back} houses cut back by the rue d'Arcole's widening of 1837")
     for (works, photo), n in sorted(dater.conflicts.items()):
         log(f"model3d: {n} houses that {works} removes earlier lie on a street {photo} shows; the works' date is kept")
     log(
@@ -750,8 +765,8 @@ def build(area: str, log: Callable[[str], Any] = print) -> dict:
             "atlas": used_atlas,
             "lots": dict(sorted(lots_count.items())),
             "focus": cfg.get("focus"),
-            "notes": "Reconstructed buildings stand on the built part of their parcel as Vasserot's block atlas draws it (a traced sheet first, the whole parcel where the atlas says nothing) and have estimated heights. On the Cité each disappears in the year of the works that removed it (until, with until_basis and until_note; see clearances); elsewhere, and where no source dates a house, in 1860 (until_basis: default). Later buildings appear from their APUR construction period.",
-            "clearances": clearance_summary(dater.counts),
+            "notes": "Reconstructed buildings stand on the built part of their parcel as Vasserot's block atlas draws it (a traced sheet first, the whole parcel where the atlas says nothing) and have estimated heights. On the Cité each disappears in the year of the works that removed it (until, with until_basis and until_note; see clearances); elsewhere, and where no source dates a house, in 1860 (until_basis: default). Houses the rue d'Arcole's widening of 1837 cut back stand whole until 1837, and their backs (from: 1837, part_of) after; see arcole1837. Later buildings appear from their APUR construction period.",
+            "clearances": clearance_summary(dater.counts) + arcole1837.summary(cut_back),
         },
         "features": features,
     }

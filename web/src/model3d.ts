@@ -68,6 +68,8 @@ export interface ModelProps {
   until_basis?: 'dated' | 'reasoned' | 'default'
   /** The works that took the building down and the source of the year. */
   until_note?: string
+  /** The back of a house cut back by a street widening: the id of the whole house, which holds its directory listings. */
+  part_of?: string
 }
 
 /**
