@@ -112,3 +112,65 @@ def test_a_sheet_found_by_its_1836_address_comes_before_a_later_one(tmp_path, mo
     monkeypatch.setattr(model3d, "area_file", lambda area, kind: path)
     traced = model3d.load_traced("cite", lambda x, y, z=None: (x, y))
     assert traced["PA1"]["address"] == "own"
+
+
+def test_atlas_parts_keep_touching_buildings_apart():
+    import pytest
+
+    geometry = pytest.importorskip("shapely.geometry")
+    parcel = geometry.box(0, 0, 20, 10)
+    left, right = geometry.box(0, 0, 10, 10), geometry.box(10, 0, 20, 10)
+    parts = model3d.atlas_parts(parcel, [left, right], [])
+    assert len(parts) == 2 and sum(p.area for p in parts) == parcel.area
+    # The one-geometry view still merges them, as the footprint.
+    assert model3d.atlas_footprint(parcel, [left, right], []).area == parcel.area
+
+
+def test_house_lots_follow_the_atlas_first():
+    import pytest
+
+    geometry = pytest.importorskip("shapely.geometry")
+    footprint = geometry.box(0, 0, 30, 10)
+    parts = [geometry.box(0, 0, 12, 10), geometry.box(12, 0, 30, 10)]
+    lots, how = model3d.house_lots(footprint, parts, [])
+    assert how == model3d.LOTS_ATLAS and len(lots) == 2
+    assert sorted(round(lot.area) for lot in lots) == [116, 174]  # 12 x 10 and 18 x 10 m, inset 10 cm
+
+
+def test_house_lots_cut_between_doors_on_one_street():
+    import pytest
+
+    geometry = pytest.importorskip("shapely.geometry")
+    footprint = geometry.box(0, 0, 30, 12)  # street along y = 0
+    doors = [("rue de la calandre", geometry.Point(x, 0)) for x in (4, 14, 25)]
+    lots, how = model3d.house_lots(footprint, None, doors)
+    assert how == model3d.LOTS_DOORS and len(lots) == 3
+    # Cuts fall halfway between doors: at x = 9 and x = 19.5.
+    starts = sorted(round(lot.bounds[0], 1) for lot in lots)
+    assert starts == [0.1, 9.1, 19.6]  # each lot inset 10 cm
+
+
+def test_doors_on_two_streets_are_one_corner_house():
+    import pytest
+
+    geometry = pytest.importorskip("shapely.geometry")
+    footprint = geometry.box(0, 0, 18, 12)
+    doors = [("rue a", geometry.Point(5, 0)), ("rue b", geometry.Point(0, 6)), ("rue a", geometry.Point(5.5, 0))]
+    assert model3d.street_doors(doors) == [doors[0][1]]  # 12 and 12 bis together are one door
+    lots, how = model3d.house_lots(footprint, None, doors)
+    assert how == model3d.LOTS_ONE_DOOR and lots == [footprint]
+
+
+def test_house_lots_fall_back_on_the_rule():
+    import pytest
+
+    geometry = pytest.importorskip("shapely.geometry")
+    big = geometry.box(0, 0, 36, 18)
+    lots, how = model3d.house_lots(big, None, [])
+    assert how == model3d.LOTS_RULE and len(lots) > 2
+    # One number on a footprint longer than any traced house: still the rule.
+    long = geometry.box(0, 0, 80, 10)
+    lots, how = model3d.house_lots(long, None, [("quai", geometry.Point(40, 0))])
+    assert how == model3d.LOTS_RULE
+    small = geometry.box(0, 0, 10, 12)
+    assert model3d.house_lots(small, None, []) == ([small], None)
