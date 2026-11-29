@@ -220,6 +220,10 @@ function geometry(m: MeshData): THREE.BufferGeometry {
 /** The sun from the south-west, about 40° up: light on the Seine-facing facades of the Cité. */
 const SUN = new THREE.Vector3(-0.55, -0.6, 0.64).normalize()
 
+/** The haze toward the horizon, and the paler one of the period look, toward its white sky (model3d.ts). */
+const FOG = '#e6e1d6'
+const PERIOD_FOG = '#ebe8e2'
+
 /** Shader uniforms shared by every mesh of the city: pass this object to a ShaderMaterial as is. */
 export interface CityUniforms {
   [name: string]: THREE.IUniform
@@ -232,6 +236,8 @@ export interface CityUniforms {
   /** The detailed ground box (x0, y0, x1, y1), where everything fades out at the edge. */
   u_box: { value: THREE.Vector4 }
   u_fog: { value: THREE.Color }
+  /** The period look (periodlook.ts): 0 off, 1 the scene worn and lit like the photographs of the time. */
+  u_period: { value: number }
   u_front: { value: THREE.Vector4 }
   u_frontHalf: { value: number }
   /** Lettering for shop signs and house numbers (signs.ts), drawn on a canvas at load. */
@@ -306,7 +312,8 @@ export class City3D implements CustomLayerInterface {
     u_camera: { value: new THREE.Vector3() },
     u_sun: { value: SUN },
     u_box: { value: new THREE.Vector4(-1e5, -1e5, 1e5, 1e5) },
-    u_fog: { value: new THREE.Color('#e6e1d6') },
+    u_fog: { value: new THREE.Color(FOG) },
+    u_period: { value: 0 },
     u_front: { value: new THREE.Vector4() },
     u_frontHalf: { value: 0 },
     u_signs: { value: signAtlas() }
@@ -585,6 +592,14 @@ export class City3D implements CustomLayerInterface {
     this.uniforms.u_year.value = year
     if (this.dresser) this.dresser.needsDepth = true // what hides what changes with the year
     this.updateDressing()
+    this.map?.triggerRepaint()
+  }
+
+  /** The period look (periodlook.ts): 0 off, 1 the scene dressed like the photographs of the time. */
+  setPeriod(v: number) {
+    if (v === this.uniforms.u_period.value) return
+    this.uniforms.u_period.value = v
+    this.uniforms.u_fog.value.set(FOG).lerp(new THREE.Color(PERIOD_FOG), v)
     this.map?.triggerRepaint()
   }
 

@@ -1,54 +1,127 @@
 /**
- * The period look: while walking, the 3D view is tinted, grained and
+ * The period look: while walking, the 3D view is printed, grained and
  * darkened at the edges like the photographs of the chosen year, so the
  * model and the archive photos read as one picture.
  *
- * It is a display effect, a CSS filter on the map's canvas and two layers
- * above it. It changes no data and no shader, and the app says so.
+ * Two parts, both switched by the same button:
+ * - the print: how the photograph of the time renders the scene. For black
+ *   and white it is an SVG filter on the map's canvas: the colours become
+ *   grey as the plate saw them (collodion saw blue and was nearly blind to
+ *   red and yellow), then a tone curve gives the print's soft blacks and
+ *   creamy whites, a slight tint the paper's tone, and a blur the softness.
+ *   Layers above the canvas add grain, the uneven density of the paper and
+ *   darker corners. Colour processes keep a plain CSS filter.
+ * - the scene: walls as worn as in the photographs, a pale sky and soft
+ *   light (`scene`, read by city3d.ts and its shaders as u_period).
+ *
+ * It changes no data, and the app says so. The worn walls are generic: the
+ * same stains on every house, drawn by the shader, not taken from a photo.
  *
  * The processes are those of the photos the app shows: Marville's albumen
  * prints of the 1850s to 1870s, Atget's prints from the 1890s, the
  * Albert-Kahn autochromes of 1907 to 1930s, then black-and-white and colour film.
  */
 
+/** A black-and-white print, as an SVG filter. */
+export interface Print {
+  /** How much red, green and blue light made the plate dark: its colour sensitivity. Sums to 1. */
+  sensitivity: [number, number, number]
+  /** The print's tone for grey 0, 0.1, … 1 of the scene: soft blacks, a shoulder in the highlights. */
+  curve: number[]
+  /** The paper's tint, added to red, green and blue at mid-grey and less toward black and white. */
+  tint: [number, number, number]
+  /** Softness: blur radius in CSS pixels. */
+  blur: number
+}
+
 export interface PeriodLook {
   id: 'early' | 'albumen' | 'silver' | 'autochrome' | 'film' | 'colour'
   /** The photographs of the time, for the label: "albumen prints, as Marville's". */
   process: string
-  /** CSS filter for the 3D canvas. */
+  /** A black-and-white print (an SVG filter), or null for a colour process. */
+  print: Print | null
+  /** CSS filter for the 3D canvas, for colour processes. */
   filter: string
   /** Strength of the grain layer, 0 to 1. */
   grain: number
   /** Colour grain, like the starch grains of an autochrome. */
   colourGrain: boolean
+  /** Strength of the uneven density of the paper, 0 to 1. */
+  paper: number
   /** Strength of the darkened corners, 0 to 1. */
   vignette: number
+  /** How far the 3D scene itself is dressed like the photographs (worn walls, pale sky, soft light), 0 to 1. */
+  scene: number
 }
+
+/** Collodion and albumen: blue-sensitive plates, nearly blind to red and yellow. */
+const BLUE_PLATE: [number, number, number] = [0.1, 0.3, 0.6]
 
 const LOOKS: { until: number; look: PeriodLook }[] = [
   {
     until: 1850,
-    look: { id: 'early', process: 'the first paper prints of the 1840s', filter: 'grayscale(1) sepia(0.55) contrast(0.92) brightness(1.06)', grain: 0.3, colourGrain: false, vignette: 0.6 }
+    look: {
+      id: 'early',
+      process: 'the first paper prints of the 1840s',
+      print: { sensitivity: BLUE_PLATE, curve: [0.16, 0.2, 0.27, 0.35, 0.43, 0.51, 0.59, 0.67, 0.74, 0.8, 0.85], tint: [0.06, 0.0, -0.09], blur: 0.8 },
+      filter: '',
+      grain: 0.3,
+      colourGrain: false,
+      paper: 0.5,
+      vignette: 0.6,
+      scene: 1
+    }
   },
   {
     until: 1890,
-    look: { id: 'albumen', process: 'albumen prints, as Marville’s', filter: 'grayscale(1) sepia(0.8) saturate(1.25) hue-rotate(-6deg) contrast(1.1) brightness(1.04)', grain: 0.18, colourGrain: false, vignette: 0.45 }
+    look: {
+      id: 'albumen',
+      process: 'albumen prints, as Marville’s',
+      // Measured on Marville's views of the Cité (Paris Musées): blacks at about 0.13, whites at 0.85 to 0.9, warm mid-tones.
+      print: { sensitivity: BLUE_PLATE, curve: [0.11, 0.16, 0.25, 0.36, 0.46, 0.56, 0.65, 0.72, 0.78, 0.82, 0.86], tint: [0.045, -0.006, -0.075], blur: 0.5 },
+      filter: '',
+      grain: 0.16,
+      colourGrain: false,
+      paper: 0.35,
+      vignette: 0.45,
+      scene: 1
+    }
   },
   {
     until: 1907,
-    look: { id: 'silver', process: 'silver prints, as Atget’s', filter: 'grayscale(1) sepia(0.45) contrast(1.06) brightness(1.03)', grain: 0.22, colourGrain: false, vignette: 0.4 }
+    look: {
+      id: 'silver',
+      process: 'silver prints, as Atget’s',
+      print: { sensitivity: [0.15, 0.4, 0.45], curve: [0.1, 0.13, 0.19, 0.27, 0.36, 0.45, 0.54, 0.63, 0.72, 0.8, 0.88], tint: [0.025, 0.0, -0.04], blur: 0.4 },
+      filter: '',
+      grain: 0.2,
+      colourGrain: false,
+      paper: 0.3,
+      vignette: 0.4,
+      scene: 0.8
+    }
   },
   {
     until: 1936,
-    look: { id: 'autochrome', process: 'autochrome colour plates, as the Albert-Kahn archive’s', filter: 'saturate(0.6) sepia(0.28) hue-rotate(-4deg) contrast(0.9) brightness(1.05)', grain: 0.4, colourGrain: true, vignette: 0.5 }
+    look: { id: 'autochrome', process: 'autochrome colour plates, as the Albert-Kahn archive’s', print: null, filter: 'saturate(0.6) sepia(0.28) hue-rotate(-4deg) contrast(0.9) brightness(1.05)', grain: 0.4, colourGrain: true, paper: 0, vignette: 0.5, scene: 0 }
   },
   {
     until: 1970,
-    look: { id: 'film', process: 'black-and-white film', filter: 'grayscale(1) contrast(1.16) brightness(0.98)', grain: 0.24, colourGrain: false, vignette: 0.3 }
+    look: {
+      id: 'film',
+      process: 'black-and-white film',
+      print: { sensitivity: [0.25, 0.55, 0.2], curve: [0.05, 0.09, 0.16, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 0.93], tint: [0, 0, 0], blur: 0.3 },
+      filter: '',
+      grain: 0.24,
+      colourGrain: false,
+      paper: 0,
+      vignette: 0.3,
+      scene: 0
+    }
   },
   {
     until: 2000,
-    look: { id: 'colour', process: 'colour film', filter: 'saturate(0.82) sepia(0.16) contrast(1.04)', grain: 0.14, colourGrain: false, vignette: 0.2 }
+    look: { id: 'colour', process: 'colour film', print: null, filter: 'saturate(0.82) sepia(0.16) contrast(1.04)', grain: 0.14, colourGrain: false, paper: 0, vignette: 0.2, scene: 0 }
   }
 ]
 
@@ -59,47 +132,102 @@ export function periodLook(year: number): PeriodLook | null {
 
 /** The line the app shows while the look is on. */
 export function periodLabel(look: PeriodLook): string {
-  return `Tinted like ${look.process}: a display effect, not part of the data`
+  const walls = look.scene > 0 ? ', walls worn as in the photographs of the time' : ''
+  return `Shown like ${look.process}${walls}: a display effect, not part of the data`
+}
+
+const round = (v: number) => Math.round(v * 1000) / 1000
+
+/**
+ * The print's transfer tables, one per channel: the tone curve plus the
+ * paper's tint, strongest at mid-grey, clamped to 0..1.
+ */
+export function printTables(p: Print): [number[], number[], number[]] {
+  return [0, 1, 2].map((c) =>
+    p.curve.map((v) => {
+      const toned = v + p.tint[c] * 4 * v * (1 - v)
+      return round(Math.min(1, Math.max(0, toned)))
+    })
+  ) as [number[], number[], number[]]
+}
+
+/** The SVG filter for a print, with this element id. */
+export function printFilter(id: string, p: Print): string {
+  const [r, g, b] = p.sensitivity.map(round)
+  const row = `${r} ${g} ${b} 0 0`
+  const [tr, tg, tb] = printTables(p).map((t) => t.join(' '))
+  return (
+    `<filter id="${id}" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%">` +
+    `<feColorMatrix type="matrix" values="${row} ${row} ${row} 0 0 0 1 0"/>` +
+    `<feComponentTransfer><feFuncR type="table" tableValues="${tr}"/><feFuncG type="table" tableValues="${tg}"/><feFuncB type="table" tableValues="${tb}"/></feComponentTransfer>` +
+    `</filter>`
+  )
+}
+
+/** The CSS filter for the canvas: the print's SVG filter and its blur, or the colour process's filter. */
+export function canvasFilter(look: PeriodLook): string {
+  if (!look.print) return look.filter
+  return `url(#period-${look.id})${look.print.blur ? ` blur(${look.print.blur}px)` : ''}`
 }
 
 /**
- * Grain tiles: fractal noise, grey or coloured, as SVG data URLs. Built once;
- * the layer moves the tile a little every few frames so the grain flickers.
+ * Noise tiles as SVG data URLs: fine grain, grey or coloured, and the slow
+ * blotches of the paper's uneven density. Built once; the grain layer moves
+ * its tile a little every few frames so the grain flickers.
  */
-function noise(colour: boolean): string {
-  const matrix = colour ? '1.6 0 0 0 -0.3  0 1.6 0 0 -0.3  0 0 1.6 0 -0.3  0 0 0 0 0.55' : '0 0 0 0 0.5  0 0 0 0 0.5  0 0 0 0 0.5  1.4 0 0 0 -0.2'
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" stitchTiles="stitch"/><feColorMatrix values="${matrix}"/></filter><rect width="100%" height="100%" filter="url(#n)"/></svg>`
+function noise(kind: 'grey' | 'colour' | 'paper'): string {
+  const matrix = {
+    colour: '1.6 0 0 0 -0.3  0 1.6 0 0 -0.3  0 0 1.6 0 -0.3  0 0 0 0 0.55',
+    grey: '0 0 0 0 0.5  0 0 0 0 0.5  0 0 0 0 0.5  1.4 0 0 0 -0.2',
+    paper: '0 0 0 0 0.24  0 0 0 0 0.17  0 0 0 0 0.1  2.2 0 0 0 -0.95'
+  }[kind]
+  const size = kind === 'paper' ? 900 : 180
+  const turbulence = kind === 'paper' ? 'baseFrequency="0.004 0.006" numOctaves="4"' : 'baseFrequency="0.9" numOctaves="2"'
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}"><filter id="n"><feTurbulence type="fractalNoise" ${turbulence} stitchTiles="stitch"/><feColorMatrix values="${matrix}"/></filter><rect width="100%" height="100%" filter="url(#n)"/></svg>`
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`
 }
 
 export class PeriodLayer {
   private grain: HTMLDivElement
+  private paper: HTMLDivElement
   private vignette: HTMLDivElement
-  private tiles = { grey: '', colour: '' }
+  private filters: SVGSVGElement
+  private tiles: Partial<Record<'grey' | 'colour' | 'paper', string>> = {}
   current: PeriodLook | null = null
 
   constructor(private canvas: HTMLCanvasElement, after: HTMLElement) {
     this.grain = document.createElement('div')
     this.grain.className = 'period-grain'
+    this.paper = document.createElement('div')
+    this.paper.className = 'period-paper'
     this.vignette = document.createElement('div')
     this.vignette.className = 'period-vignette'
-    for (const d of [this.grain, this.vignette]) {
+    for (const d of [this.grain, this.paper, this.vignette]) {
       d.setAttribute('aria-hidden', 'true')
       d.hidden = true
     }
-    after.after(this.vignette, this.grain)
+    // The print filters, one per black-and-white process.
+    this.filters = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    this.filters.setAttribute('aria-hidden', 'true')
+    this.filters.setAttribute('class', 'period-filters')
+    this.filters.innerHTML = LOOKS.flatMap(({ look }) => (look.print ? [printFilter(`period-${look.id}`, look.print)] : [])).join('')
+    after.after(this.vignette, this.paper, this.grain, this.filters)
   }
 
   /** Show the look of a year, or nothing (null). */
   set(look: PeriodLook | null) {
     this.current = look
-    this.canvas.style.filter = look?.filter ?? ''
+    this.canvas.style.filter = look ? canvasFilter(look) : ''
     this.grain.hidden = this.vignette.hidden = !look
+    this.paper.hidden = !look?.paper
     if (!look) return
     const key = look.colourGrain ? 'colour' : 'grey'
-    this.tiles[key] ||= noise(look.colourGrain)
-    this.grain.style.backgroundImage = this.tiles[key]
+    this.grain.style.backgroundImage = this.tiles[key] ||= noise(key)
     this.grain.style.opacity = String(look.grain)
+    if (look.paper) {
+      this.paper.style.backgroundImage = this.tiles.paper ||= noise('paper')
+      this.paper.style.opacity = String(look.paper)
+    }
     this.vignette.style.opacity = String(look.vignette)
   }
 }

@@ -282,9 +282,11 @@ button.today-item:hover img { outline: 2px solid var(--accent); outline-offset: 
 .walk-dressed[hidden], .dress-note[hidden] { display: none; }
 .dress-note { margin: 6px 0 0; display: grid; gap: 2px; padding: 6px 10px; border-left: 3px solid #e3c98f; background: rgba(227, 201, 143, 0.12); }
 .dress-note small { font: 500 11px/1.35 var(--font-mono); opacity: 0.8; }
-.period-grain, .period-vignette { position: absolute; inset: 0; pointer-events: none; }
+.period-grain, .period-paper, .period-vignette { position: absolute; inset: 0; pointer-events: none; }
 .period-grain { background-size: 180px 180px; mix-blend-mode: overlay; animation: period-grain 0.6s steps(3) infinite; }
-.period-vignette { background: radial-gradient(ellipse 75% 70% at 50% 50%, transparent 55%, rgba(24, 16, 6, 0.9) 130%); }
+.period-paper { background-size: 900px 900px; mix-blend-mode: multiply; }
+.period-vignette { background: radial-gradient(ellipse 75% 70% at 50% 50%, transparent 50%, rgba(30, 22, 14, 0.9) 130%); }
+.period-filters { position: absolute; width: 0; height: 0; overflow: hidden; }
 @keyframes period-grain {
   0% { background-position: 0 0; }
   33% { background-position: -61px 37px; }
