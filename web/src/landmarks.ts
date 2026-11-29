@@ -175,6 +175,14 @@ export function applyLandmarks(specs: BuildingSpec[], props: Pick<CityProps, 'id
   return { changed, hidden }
 }
 
+/**
+ * What stops a walker at the buildings this module draws itself (the
+ * Sainte-Chapelle): their footprint, in the years they stand.
+ */
+export function hiddenBlockers(hidden: Applied['hidden'], specs: Pick<BuildingSpec, 'life'>[]): Blocker[] {
+  return hidden.filter((h) => h.polys.length > 0).map((h) => ({ polys: h.polys, bbox: polyBbox(h.polys), when: (y: number) => aliveIn(specs[h.index].life, y) }))
+}
+
 function aliveIn(life: Life, year: number): boolean {
   return year >= life[0] && year < life[1] && !(year >= life[2] && year < life[3])
 }
@@ -193,7 +201,7 @@ function geometry(m: MeshData): THREE.BufferGeometry {
   return g
 }
 
-interface Blocker {
+export interface Blocker {
   polys: Poly[]
   bbox: [number, number, number, number]
   /** Blocks in the years this is true. */
@@ -299,6 +307,8 @@ const landmarks: CityModule = {
       if (!s.polys.length) continue
       blockers.push({ polys: s.polys, bbox: polyBbox(s.polys), when: (y) => aliveIn(s.life, y) && !aliveIn(before, y) })
     }
+    // Buildings drawn here have no footprint left in the city's own test: block the way over the one they had.
+    blockers.push(...hiddenBlockers(applied.hidden, specs))
     // Named for the shader fallback (city3d.ts) and the dressed model (photoscene.ts).
     const materials: [MeshData, string, string, number, string[], string][] = [
       [meshes.walls, S.wallVertex, S.wallFragment, 2, ['WALL_LANDMARKS'], 'landmarks-2'],

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { MeshData, ROOF_MATERIAL, STYLE, type BuildingSpec, type Poly, type Pt } from './citygen'
 import * as G from './landmarkgen'
-import { applyLandmarks, buildParts, parcelOf, replacedUntil, samplePoints, type LandmarkFile } from './landmarks'
+import { applyLandmarks, buildParts, hiddenBlockers, parcelOf, replacedUntil, samplePoints, type LandmarkFile } from './landmarks'
 import { landmarkFacades } from './landmarkshaders'
 
 const square = (x0: number, y0: number, x1: number, y1: number): Poly => [
@@ -142,6 +142,11 @@ describe('applying landmarks to the city', () => {
     expect(specs[4].life[1]).toBe(1860) // untouched
     expect(specs[3].polys).toEqual([])
     expect(hidden.map((h) => h.index)).toEqual([3])
+    // The hidden chapel still stops a walker, over the footprint it had.
+    const [chapel] = hiddenBlockers(hidden, specs)
+    expect(chapel.polys).toEqual([square(50, 50, 60, 60)])
+    expect(chapel.bbox).toEqual([50, 50, 60, 60])
+    expect(chapel.when(1836)).toBe(true)
     expect([...changed.keys()].sort()).toEqual([0, 1, 2])
     expect(changed.get(1)).toEqual([-1e4, 1860, 0, 0])
   })
