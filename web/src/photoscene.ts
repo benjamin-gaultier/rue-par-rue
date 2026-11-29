@@ -265,8 +265,9 @@ export class PhotoDressing {
     for (const [i, t] of pictures.entries()) {
       t.colorSpace = THREE.NoColorSpace // the shaders work in the picture's own values, as the walls do
       if (i < 2) {
-        t.generateMipmaps = false
-        t.minFilter = THREE.LinearFilter
+        // The mask keeps its mipmaps: the shaders fade the photo out towards its leaves (dresslib.ts photoAt).
+        t.generateMipmaps = i === 1
+        t.minFilter = i === 1 ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter
         t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping
       } else {
         t.wrapS = t.wrapT = THREE.RepeatWrapping
