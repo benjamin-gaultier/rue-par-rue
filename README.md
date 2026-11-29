@@ -172,7 +172,7 @@ Time, from `node tools/baseline/measure.mjs`. "Draw" is one frame drawn and fini
 - Draw times move by a millisecond or two from run to run. Frames were painted every 20 ms in every run, the refresh interval of this PC's screen: none was late. The detailed layer makes 33 or 34 draw calls.
 - No real phone has been measured yet.
 
-On Windows, Chrome compiles every shader with Direct3D's FXC compiler before the first 3D frame. `python -I tools/fxc/check.py` (on a Windows PC, see [tools/fxc/README.md](tools/fxc/README.md)) compiles all 29 fragment shaders the app draws the same way, on a 1 MB stack, and fails when one takes more than 5 seconds. On 2026-11-21 (AMD Ryzen 7 5700X, d3dcompiler_47 10.0.26100.9711) the first 19 took 8.6 s in all, with no stack overflow. The nine that dress the model from a photograph (2026-11-28) take 5.5 s together: the dressed variants of the house shaders cost 0.07–0.22 s more than the house shaders themselves (dress-facades, the slowest, 2.37 s). They are compiled in the background (`compileAsync`) when a dressed year is first shown, and the model keeps its own colours until they are ready:
+On Windows, Chrome compiles every shader with Direct3D's FXC compiler before the first 3D frame. `python -I tools/fxc/check.py` (on a Windows PC, see [tools/fxc/README.md](tools/fxc/README.md)) compiles all 29 fragment shaders the app draws the same way, on a 1 MB stack, and fails when one takes more than 5 seconds. On 2026-11-21 (AMD Ryzen 7 5700X, d3dcompiler_47 10.0.26100.9711) the first 19 took 8.6 s in all, with no stack overflow. The nine that dress the model from a photograph take 5.5 s together (2026-11-29): the dressed variants of the house shaders cost 0.08–0.20 s more than the house shaders themselves (dress-facades, the slowest, 2.28 s). They are compiled in the background (`compileAsync`) when a dressed year is first shown, and the model keeps its own colours until they are ready:
 
 | Shader | HLSL kB | Compile s | Instruction slots |
 | --- | ---: | ---: | ---: |
@@ -185,12 +185,12 @@ On Windows, Chrome compiles every shader with Direct3D's FXC compiler before the
 | decal | 11 | 0.15 | 757 |
 | roofs | 18 | 0.15 | 703 |
 | the 11 others | 1–6 each | 0.35 in all | 21–361 each |
-| dress-facades | 61 | 2.37 | 2,941 |
-| dress-details | 44 | 1.38 | 2,048 |
-| dress-bridge | 28 | 0.58 | 1,368 |
-| dress-walls-institutions | 34 | 0.58 | 1,752 |
-| dress-walls | 29 | 0.45 | 1,432 |
-| the 4 other dress shaders | 5–10 each | 0.18 in all | 86–356 each |
+| dress-facades | 63 | 2.28 | 3,007 |
+| dress-details | 46 | 1.40 | 2,102 |
+| dress-bridge | 28 | 0.58 | 1,371 |
+| dress-walls-institutions | 36 | 0.59 | 1,797 |
+| dress-walls | 30 | 0.46 | 1,495 |
+| the 4 other dress shaders | 5–10 each | 0.19 in all | 88–367 each |
 
 The wall shader with every family in one program, as it was before it was split, takes 4.72 s and 6,236 slots; the app no longer draws it.
 
