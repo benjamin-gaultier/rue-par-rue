@@ -47,10 +47,11 @@ vec3 haze(vec3 col, vec3 world) {
   float d = length(world - u_camera);
   return mix(col, u_fog, smoothstep(350.0, 1800.0, d) * 0.85);
 }
-// Light on a facade at height z: darker toward the street. In the period look, more and
-// higher, as the narrow streets of the photographs keep their ground floors in shade.
+// Light on a facade at height z: darker toward the street. In the period look the range is
+// the photographs': ground floors in deep shade (0.35), upper floors taking the sky's light
+// (1.25 from 10 m). Written as base + rise * ramp, as cheap as the old mix.
 float streetShade(float z) {
-  return mix(mix(0.74, 0.6, u_period), 1.0, smoothstep(0.0, mix(3.0, 7.0, u_period), z));
+  return mix(0.74, 0.3, u_period) + mix(0.26, 1.3, u_period) * smoothstep(0.0, mix(3.0, 10.0, u_period), z);
 }
 float bayWidth(float st, float seed) {
   if (st < 0.5) return 2.2 + seed * 0.7;
