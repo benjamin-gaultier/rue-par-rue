@@ -63,7 +63,7 @@ const LOOKS: { until: number; look: PeriodLook }[] = [
     look: {
       id: 'early',
       process: 'the first paper prints of the 1840s',
-      print: { sensitivity: BLUE_PLATE, curve: [0.16, 0.2, 0.27, 0.35, 0.43, 0.51, 0.59, 0.67, 0.74, 0.8, 0.85], tint: [0.06, 0.0, -0.09], blur: 0.8 },
+      print: { sensitivity: BLUE_PLATE, curve: [0.09, 0.13, 0.2, 0.29, 0.39, 0.49, 0.59, 0.68, 0.76, 0.83, 0.88], tint: [0.06, 0.0, -0.09], blur: 0.8 },
       filter: '',
       grain: 0.3,
       colourGrain: false,
