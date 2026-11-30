@@ -10,12 +10,11 @@
  * the detailed island cannot be drawn. It needs Node 22 or later and Chrome, Chromium or Edge, and
  * nothing from npm. See README.md.
  */
-import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { launch, sleep } from './browser.mjs'
 import { classify, parseYears, serve, viewProblems } from './lib.mjs'
 
 // Output piped to a command that stops reading (head) must not crash the run before the browser is closed.
@@ -48,64 +47,6 @@ if (args.help) {
   process.exit(0)
 }
 
-function findBrowser() {
-  const env = process.env
-  const list = [args.chrome, env.CHROME]
-  if (process.platform === 'win32') {
-    for (const base of [env.ProgramFiles, env['ProgramFiles(x86)'], env.LocalAppData]) if (base) list.push(join(base, 'Google', 'Chrome', 'Application', 'chrome.exe'))
-    for (const base of [env['ProgramFiles(x86)'], env.ProgramFiles]) if (base) list.push(join(base, 'Microsoft', 'Edge', 'Application', 'msedge.exe'))
-  } else if (process.platform === 'darwin') {
-    list.push('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium')
-  } else {
-    for (const name of ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser'])
-      for (const dir of (env.PATH ?? '').split(':')) if (dir) list.push(join(dir, name))
-  }
-  const found = list.find((p) => p && existsSync(p))
-  if (!found) throw new Error('No Chrome, Chromium or Edge found. Give one with --chrome <path>.')
-  return found
-}
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-
-/** A small Chrome DevTools Protocol client over Node's own WebSocket. */
-class Page {
-  constructor(ws) {
-    this.ws = ws
-    this.next = 1
-    this.waiting = new Map()
-    this.handlers = []
-    ws.addEventListener('message', (m) => {
-      const msg = JSON.parse(m.data)
-      if (msg.id) {
-        const w = this.waiting.get(msg.id)
-        this.waiting.delete(msg.id)
-        if (msg.error) w?.fail(new Error(`${w.method}: ${msg.error.message}`))
-        else w?.done(msg.result)
-      } else for (const h of this.handlers) h(msg.method, msg.params)
-    })
-  }
-  static async open(url) {
-    const ws = new WebSocket(url)
-    await new Promise((done, fail) => {
-      ws.addEventListener('open', done, { once: true })
-      ws.addEventListener('error', () => fail(new Error('Could not connect to the browser')), { once: true })
-    })
-    return new Page(ws)
-  }
-  send(method, params = {}) {
-    const id = this.next++
-    return new Promise((done, fail) => {
-      this.waiting.set(id, { done, fail, method })
-      this.ws.send(JSON.stringify({ id, method, params }))
-    })
-  }
-  async eval(expression) {
-    const r = await this.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
-    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)
-    return r.result.value
-  }
-}
-
 /** One snapshot of the page. `rpr` is what main.ts puts on window when the address has ?debug. */
 const STATE = `(() => {
   const r = window.rpr
@@ -131,41 +72,14 @@ async function run() {
   const years = parseYears(args.years)
   const timeout = Number(args.timeout) * 1000
   if (!existsSync(join(args.dist, 'index.html'))) throw new Error(`No built site in ${args.dist}: run "npm run build" in web/ first.`)
-  const browser = findBrowser()
   const { server, port } = await serve(args.dist)
   const localHost = `127.0.0.1:${port}`
-  const profile = mkdtempSync(join(tmpdir(), 'rpr-smoke-'))
-  const flags = [
-    '--headless=new',
-    '--remote-debugging-port=0',
-    `--user-data-dir=${profile}`,
-    '--no-first-run',
-    '--no-default-browser-check',
-    '--disable-extensions',
-    '--window-size=1280,800',
-    '--ignore-gpu-blocklist',
-    ...(args.gl === 'gpu' ? [] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']),
-    // GitHub's Linux runners do not let Chrome build its sandbox.
-    ...(process.env.CI && process.platform === 'linux' ? ['--no-sandbox'] : []),
-    'about:blank'
-  ]
-  const chrome = spawn(browser, flags, { stdio: 'ignore' })
   const events = []
   const failures = []
+  let browser
   try {
-    // Chrome writes the port it chose to this file.
-    const portFile = join(profile, 'DevToolsActivePort')
-    for (let i = 0; i < 150 && !existsSync(portFile); i++) await sleep(200)
-    if (!existsSync(portFile)) throw new Error('The browser did not start.')
-    const debugPort = readFileSync(portFile, 'utf8').split('\n')[0].trim()
-    let target
-    for (let i = 0; i < 50 && !target; i++) {
-      const list = await fetch(`http://127.0.0.1:${debugPort}/json/list`).then((r) => r.json()).catch(() => [])
-      target = list.find((t) => t.type === 'page')
-      if (!target) await sleep(200)
-    }
-    if (!target) throw new Error('The browser opened no page.')
-    const page = await Page.open(target.webSocketDebuggerUrl)
+    browser = await launch({ chrome: args.chrome, gl: args.gl })
+    const { page } = browser
 
     const requests = new Map()
     page.handlers.push((method, p) => {
@@ -231,18 +145,9 @@ async function run() {
     }
     page.ws.close()
   } finally {
-    if (process.platform === 'win32') spawnSync('taskkill', ['/T', '/F', '/PID', String(chrome.pid)], { stdio: 'ignore' })
-    else chrome.kill('SIGKILL')
+    await browser?.close()
     server.close()
     server.closeAllConnections()
-    for (let i = 0; i < 10; i++) {
-      try {
-        rmSync(profile, { recursive: true, force: true })
-        break
-      } catch {
-        await sleep(300) // Chrome is still letting go of its files
-      }
-    }
   }
   const sorted = classify(events, localHost)
   failures.push(...sorted.failures)

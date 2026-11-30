@@ -288,6 +288,8 @@ button.today-item:hover img { outline: 2px solid var(--accent); outline-offset: 
 /* ---- the period look while walking (periodlook.ts) */
 .period-grain, .period-paper, .period-vignette { position: absolute; inset: 0; pointer-events: none; }
 .period-grain { background-size: 180px 180px; mix-blend-mode: overlay; animation: period-grain 0.6s steps(3) infinite; }
+/* The shots tool (tools/shots) stops the grain so pictures repeat exactly. */
+.rpr-frozen .period-grain { animation: none; }
 .period-paper { background-size: 900px 900px; mix-blend-mode: multiply; }
 .period-vignette { background: radial-gradient(ellipse 75% 70% at 50% 50%, transparent 50%, rgba(30, 22, 14, 0.9) 130%); }
 .period-filters { position: absolute; width: 0; height: 0; overflow: hidden; }

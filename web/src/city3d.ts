@@ -328,6 +328,8 @@ export class City3D implements CustomLayerInterface {
   private blockers: ((p: Pt, year: number) => boolean)[] = []
   private buildingCells?: Map<string, number[]>
   private steps: ((seconds: number) => boolean)[] = []
+  /** Seconds the animations see. Unset, the real clock; the shots tool freezes it so two builds draw the same picture. */
+  clock?: () => number
   /** Modules that failed to load, by name (shown in the console only). */
   failed: string[] = []
   /** Photographs that dress the model in their years (photoscene.ts); the dresser is made on first use. */
@@ -699,7 +701,7 @@ export class City3D implements CustomLayerInterface {
     if (this.broken) return
     this.frames++
     if (this.steps.length) {
-      const t = performance.now() / 1000
+      const t = this.clock ? this.clock() : performance.now() / 1000
       let more = false
       for (const step of this.steps) more = step(t) || more
       if (more) this.map?.triggerRepaint()
