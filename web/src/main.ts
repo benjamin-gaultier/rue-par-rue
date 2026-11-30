@@ -16,7 +16,7 @@ import type { PhotoFrames } from './frames3d'
 import type { City3D } from './city3d'
 import type { Dressing } from './photoscene'
 import type { DepthIndex } from './depth'
-import { Walker } from './walk'
+import { keyLabels, Walker, type Move } from './walk'
 import { clampYear, formatHash, parseHash, type ViewState } from './state'
 import { type Camera, cameraOf, dateLabel, histogram, inWindow, loadPhotos, type PhotoCollection, type PhotoFeature, type PhotoProps } from './photos'
 import { PeriodLayer, periodLabel, periodLook } from './periodlook'
@@ -542,17 +542,31 @@ async function standIn(id: string) {
 
 $('#walk-3d').addEventListener('click', () => void startWalk())
 $('#walk-stop').addEventListener('click', () => stopWalk())
-for (const b of walkUi.querySelectorAll<HTMLButtonElement>('[data-key]')) {
-  const key = b.dataset.key!
-  const up = () => walker.press(key, false)
+for (const b of walkUi.querySelectorAll<HTMLButtonElement>('[data-move]')) {
+  const move = b.dataset.move as Move
+  const up = () => walker.press(move, false)
   b.addEventListener('pointerdown', (e) => {
     e.preventDefault()
-    walker.press(key, true)
+    walker.press(move, true)
   })
   b.addEventListener('pointerup', up)
   b.addEventListener('pointerleave', up)
   b.addEventListener('pointercancel', up)
 }
+const runBtn = $('#walk-run') as HTMLButtonElement
+runBtn.addEventListener('click', () => {
+  walker.runLock = !walker.runLock
+  runBtn.setAttribute('aria-pressed', String(walker.runLock))
+})
+// Name the walking keys as this keyboard prints them (Z Q S D on a French one), where the browser can tell.
+void (navigator as Navigator & { keyboard?: { getLayoutMap(): Promise<{ get(code: string): string | undefined }> } }).keyboard
+  ?.getLayoutMap()
+  .then((layout) => {
+    const keys = keyLabels(layout)
+    $('#walk-keys').textContent = keys.walk
+    $('#walk-keys-turn').textContent = keys.turn
+  })
+  .catch(() => undefined)
 
 btn3d.addEventListener('click', () => (model.active ? exit3D() : enter3D()))
 

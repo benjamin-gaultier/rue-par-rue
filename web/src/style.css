@@ -146,6 +146,8 @@ button, input { font: inherit; color: inherit; }
   font-size: 22px; cursor: pointer; touch-action: none; user-select: none; box-shadow: var(--shadow);
 }
 .walk-pad button:active { background: var(--plaque); color: #fff; }
+.walk-run { grid-column: 3; grid-row: 1; font: 600 12px var(--font-body) !important; }
+.walk-run[aria-pressed='true'] { background: var(--plaque); border-color: var(--plaque); color: #fff; }
 .walk-up { grid-column: 2; grid-row: 1; }
 .walk-left { grid-column: 1; grid-row: 2; }
 .walk-down { grid-column: 2; grid-row: 2; }
