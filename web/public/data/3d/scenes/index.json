@@ -1,12 +1,18 @@
 {
  "kahn:A 13 559": {
-  "covered": 0.0168,
+  "covered": 0.0699,
   "covers": [
    [
     0.0,
     0.87,
     0.13,
     1.0
+   ],
+   [
+    0.155,
+    0.68,
+    0.66,
+    0.785
    ]
   ],
   "crop": [
@@ -42,15 +48,15 @@
     ]
    },
    "sun": [
-    -0.4731,
-    -0.5255,
+    -0.6645,
+    -0.2418,
     0.7071
    ],
    "swatches": {
     "facade": {
      "image": "kahn-A_13_559-sw-facade.jpg",
      "once_up": true,
-     "shade": 0.769,
+     "shade": 0.829,
      "tile_h": 12.2,
      "tile_w": 48.78,
      "z0": 0.0
@@ -66,7 +72,7 @@
     "quai": {
      "image": "kahn-A_13_559-sw-quai.jpg",
      "once_up": false,
-     "shade": 0.769,
+     "shade": 0.829,
      "tile_h": 6.95,
      "tile_w": 55.6,
      "z0": 0.0
@@ -74,7 +80,7 @@
     "roof": {
      "image": "kahn-A_13_559-sw-roof.jpg",
      "once_up": false,
-     "shade": 0.983,
+     "shade": 0.922,
      "tile_h": 11.66,
      "tile_w": 17.94,
      "z0": 0.0
@@ -82,7 +88,7 @@
     "stone": {
      "image": "kahn-A_13_559-sw-stone.jpg",
      "once_up": false,
-     "shade": 0.812,
+     "shade": 0.709,
      "tile_h": 21.84,
      "tile_w": 29.12,
      "z0": 0.0
@@ -90,7 +96,7 @@
     "tower": {
      "image": "kahn-A_13_559-sw-tower.jpg",
      "once_up": true,
-     "shade": 0.812,
+     "shade": 0.709,
      "tile_h": 24.19,
      "tile_w": 16.73,
      "z0": 44.3

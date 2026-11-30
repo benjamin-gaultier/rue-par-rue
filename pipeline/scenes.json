@@ -2,11 +2,11 @@
   "about": "Settings for `python -m rpr scenes`, set by hand, one entry per photo id. `covers`: boxes of the picture the photo must not paint onto the model (shares of the picture's width and height: left, top, right, bottom), such as a museum's label printed on the plate. `dress`: the photo dresses the whole 3D model in `years` (first and last, a rule: five years either side of the photo). `sun`: bearing and height of the sun in degrees, read from which faces are lit in the photo. `mirror`: a symmetric building's axis (a point on it, its bearing, and the box along and across it in metres): its far side takes the photo of its near side, mirrored. `swatches`: patches of the photo (boxes in shares of the picture) laid on every surface the photo does not show; `faces` is the bearing the patch's surface faces, `up` the upward part of its normal (0 for a wall, 1 for the ground), `depth_m` its distance from the camera in the 3D model, which gives its size in metres, `once_up` a patch read from the street up and not repeated upwards, `z0` 'box' to start it at the height of the box's bottom edge. See pipeline/rpr/sources/scenes.py.",
   "photos": {
     "kahn:A 13 559": {
-      "covers": [[0.0, 0.87, 0.13, 1.0]],
-      "why": "the museum's label, bottom left",
+      "covers": [[0.0, 0.87, 0.13, 1.0], [0.155, 0.68, 0.66, 0.785]],
+      "why": "the museum's label, bottom left; under the trees, a statue on its plinth, benches, shrubs, railings and people that the model lacks, which would land on the base of the west front",
       "dress": {
         "years": [1909, 1919],
-        "sun": {"bearing": 222.0, "height": 45.0, "why": "the south and west faces are lit, the north and east in shade"},
+        "sun": {"bearing": 250.0, "height": 45.0, "why": "the south and west faces are lit, the north and east in shade; the south tower's west and south faces are equally bright in the photo (75th percentile luma 0.78 and 0.77), so the sun stands about midway between the bearings they face (295 and 205 degrees)"},
         "mirror": {
           "through": [2.3499114, 48.8530044],
           "bearing": 114.85,

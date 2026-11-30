@@ -37,6 +37,8 @@ import { addBridgeHistory, type BridgeProps } from './bridges'
 import { packMesh } from './meshpack'
 import { FIRST_FRAME_MARK, sceneBuffers, type SceneBuffers } from './measure'
 import { signAtlas } from './signs'
+import { emptyNameAtlas } from './shopnames'
+import { loadDirectories } from './directories'
 import { UNDATED_UNTIL, type ModelProps } from './model3d'
 import type { AreaFiles } from './areas'
 import { type Dressing, dressingFor, PhotoDressing } from './photoscene'
@@ -242,6 +244,8 @@ export interface CityUniforms {
   u_frontHalf: { value: number }
   /** Lettering for shop signs and house numbers (signs.ts), drawn on a canvas at load. */
   u_signs: { value: THREE.Texture }
+  /** The shopkeepers' names from the directories (shopnames.ts), set once they are loaded. */
+  u_names: { value: THREE.Texture }
 }
 
 /** What every city module can read before and after the buildings are built. */
@@ -316,7 +320,8 @@ export class City3D implements CustomLayerInterface {
     u_period: { value: 0 },
     u_front: { value: new THREE.Vector4() },
     u_frontHalf: { value: 0 },
-    u_signs: { value: signAtlas() }
+    u_signs: { value: signAtlas() },
+    u_names: { value: emptyNameAtlas() }
   }
   /** Number of detailed buildings and trees, for the legend and tests. */
   count = 0
@@ -356,6 +361,8 @@ export class City3D implements CustomLayerInterface {
 
   /** Build every mesh from the model and site files, then let each module add its own. */
   async load(files: AreaFiles, modules: CityModule[] = [], base = '') {
+    // The directories letter the shopfronts (shopnames.ts): fetch them with the model, not after it.
+    if (files.directories) void loadDirectories(base + files.directories)
     const [model, site, greenery] = await Promise.all([
       fetch(base + files.model).then((r) => r.json()),
       fetch(base + files.site).then((r) => r.json()),
@@ -587,6 +594,7 @@ export class City3D implements CustomLayerInterface {
       ;(mesh.material as THREE.Material).dispose()
     }
     this.uniforms.u_signs.value.dispose()
+    this.uniforms.u_names.value.dispose()
     this.dresser?.dispose()
   }
 

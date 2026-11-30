@@ -88,7 +88,7 @@ CLEARANCES: list[dict[str, Any]] = [
         "until": 1866,
         "streets": ("rue saint pierre aux boeufs", "rue du chevet saint landry", "impasse sainte marine"),
         "reasoned": False,
-        "note": "The rue d'Arcole was moved east by the decree of 22 May 1865, and every house on both sides came down: from the parvis to the rue de Constantine in November-December 1865, on to the quai in April-June 1866. Marville photographed the old street from the parvis before (Paris Musées 320002473). The street's first widening in 1837 is not modelled: the houses it cut back stand here until 1866 too.",
+        "note": "The rue d'Arcole was moved east by the decree of 22 May 1865, and every house on both sides came down: from the parvis to the rue de Constantine in November-December 1865, on to the quai in April-June 1866. Marville photographed the old street from the parvis before (Paris Musées 320002473). The fronts that the street's first widening took in 1837 are gone from that year.",
         "source": "vergue.com, Rue d'Arcole, after the city's records; French Wikipedia, Rue d'Arcole; decree of 22 May 1865 (Ville de Paris street names, record 9034)",
         "url": _VERGUE + "633/Rue-Arcole.html",
     },

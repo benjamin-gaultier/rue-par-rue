@@ -3,6 +3,8 @@
  * photograph, the model takes its colours from that photograph.
  *
  *   1. Where the photo's camera saw a surface, the surface takes the photo.
+ *      Towards the photo's leaves and covered boxes (things the model
+ *      lacks), the photo fades out over a few of its pixels.
  *   2. Inside a symmetric building's box (the cathedral), a surface the
  *      camera did not see takes the photo of its mirror image across the
  *      building's axis, relit for the way it faces.
@@ -10,12 +12,12 @@
  *      photograph cut by `python -m rpr scenes` (the cathedral's chapels for
  *      stone, the nave's lead for roofs, the parvis for the ground), relit
  *      by the photo's sun.
- *   4. Behind the photo's trees, a surface is in their shade.
- *   5. What is farther from you than it was from the photographer takes
+ *   4. What is farther from you than it was from the photographer takes
  *      more of the haze of the photo's horizon.
  *
  * Houses keep their own shaders, with their windows, shopfronts and
- * lettering, in a dressed variant (dresslib.ts `dressHouse`, photoscene.ts).
+ * lettering, in a dressed variant (dresslib.ts `dressHouse`, photoscene.ts),
+ * and so does the cathedral's west front, with its portals and rose.
  *
  * One shader per family of meshes, each short (CLAUDE.md): a family holds
  * only its own rules, picked by a #define. The model's own shapes are kept:

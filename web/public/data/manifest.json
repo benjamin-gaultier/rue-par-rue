@@ -71,7 +71,7 @@
     "area": "Île de la Cité",
     "standing": 1606,
     "later": 813,
-    "reconstructed": 3523,
+    "reconstructed": 3541,
     "traced": 99,
     "atlas": 2219,
     "lots": {
@@ -81,7 +81,7 @@
       "rule": 57
     },
     "license": "Vasserot parcels and block atlas buildings: ODbL (ALPAGE). APUR buildings: ODbL.",
-    "updated_at": "2026-11-29T18:58:39Z"
+    "updated_at": "2026-11-29T22:33:37Z"
   },
   "traced_cite": {
     "area": "cite",
@@ -129,7 +129,7 @@
     "file": "3d/greenery-cite.json",
     "gardens": 26,
     "trees": 2518,
-    "updated_at": "2026-11-29T21:54:39Z"
+    "updated_at": "2026-11-29T22:33:42Z"
   },
   "institutions_cite": {
     "area": "cite",
@@ -160,7 +160,7 @@
     "bollard": 9558,
     "vespasienne": 12,
     "bench": 332,
-    "updated_at": "2026-11-29T19:04:40Z"
+    "updated_at": "2026-11-29T22:34:31Z"
   },
   "landmarks_cite": {
     "area": "cite",
@@ -175,7 +175,7 @@
     "parked": 7308,
     "moving": 571,
     "bytes": 355456,
-    "updated_at": "2026-11-29T19:05:07Z"
+    "updated_at": "2026-11-29T22:34:58Z"
   },
   "streetnames": {
     "former_names": 8113,
@@ -235,14 +235,14 @@
     },
     "model": "cite-1836.geojson",
     "source": "SoDUCo, Annuaires historiques parisiens 1798-1914 (Nakala, Licence Ouverte / Etalab 2.0), from Bottin's Almanach du commerce (BnF Gallica)",
-    "updated_at": "2026-11-29T18:59:12Z"
+    "updated_at": "2026-11-29T22:33:39Z"
   },
   "scenes": {
     "count": 2,
     "dressed": 1,
     "failed": 0,
-    "bytes": 322266,
+    "bytes": 322286,
     "min_confidence": 0.5,
-    "updated_at": "2026-11-28T17:05:40Z"
+    "updated_at": "2026-11-29T11:34:07Z"
   }
 }
