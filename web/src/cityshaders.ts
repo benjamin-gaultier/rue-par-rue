@@ -13,6 +13,7 @@ import { bridgeFacades } from './bridgeshaders'
 import { landmarkFacades } from './landmarkshaders'
 import { roadSurface } from './streetshaders'
 import { signGlsl } from './signs'
+import { nameGlsl } from './shopnames'
 import { dressLib } from './dresslib'
 
 const common = /* glsl */ `
@@ -1123,6 +1124,21 @@ void main() {
 export const detailFragment = /* glsl */ `
 ${common}
 ${facadeLib}
+// The shopkeepers' names from the directories (shopnames.ts): cells NAME_CELL times as wide as high (NAME_PX), four a row.
+// The bottom pixel row holds each cell's inked width (pixel cell) and its listed trade (pixel NAME_TRADES + cell).
+uniform sampler2D u_names;
+${nameGlsl()}
+float nameInk(int cell) { return texelFetch(u_names, ivec2(cell, 0), 0).r * NAME_CELL; }
+int nameTrade(int cell) { return int(texelFetch(u_names, ivec2(NAME_TRADES + cell, 0), 0).r * 255.0 + 0.5); }
+// Coverage of a name centred on p (metres), h high (already fitted to its fascia).
+float nameWord(int cell, vec2 p, float h, vec4 dp) {
+  vec2 c = p / h;
+  if (abs(c.x) > nameInk(cell) * 0.5 + 0.1 || abs(c.y) > 0.5) return 0.0;
+  float rows = float(textureSize(u_names, 0).y) / NAME_PX;
+  float cols = 4.0 * NAME_CELL;
+  vec2 uv = vec2((float(cell % 4) * NAME_CELL + 0.5 * NAME_CELL + c.x) / cols, (rows - 0.5 - float(cell / 4) + c.y) / rows);
+  return textureGrad(u_names, uv, dp.xy / (h * vec2(cols, rows)), dp.zw / (h * vec2(cols, rows))).r;
+}
 varying vec4 v_a;
 varying vec4 v_b;
 flat varying vec4 v_c;
@@ -1251,8 +1267,8 @@ void main() {
     } else if (part == 4) {
       // Shop awning: striped canvas until the 1950s, plain with the shop's name after.
       int info = int(v_c.w + 0.5);
-      int trade = info - (info / 32) * 32;
-      int key = wid * 32 + info / 32;
+      int trade = info & 31;
+      int key = wid * 32 + ((info >> 5) & 31);
       float hm = ihash(bid, key, 31);
       // Shopfronts were modernised mostly in the 1960s and 1970s; a few old ones survive.
       bool modern = u_year >= 1950.0 + 45.0 * hm * hm && ihash(bid, key, 32) >= 0.18;
@@ -1279,8 +1295,10 @@ void main() {
     } else if (part == 5) {
       // Shopfront casing (a_a: x along it, z, its width, its top).
       int info = int(v_c.w + 0.5);
-      int trade = info - (info / 32) * 32;
-      int key = wid * 32 + info / 32;
+      int trade = info & 31;
+      int key = wid * 32 + ((info >> 5) & 31);
+      // The name the directories list for this shop, in their years (shopnames.ts).
+      int named = u_year >= NAME_FROM && u_year < NAME_UNTIL ? (info >> 10) - 1 : -1;
       float W = L, top = flags, x = u;
       float hm = ihash(bid, key, 31);
       // Shopfronts were modernised mostly in the 1960s and 1970s; a few old ones survive.
@@ -1297,12 +1315,16 @@ void main() {
         col = board;
         if (!modern && z > top - 0.09) col = paint * 1.25;
         if (!modern && z < fz0 + 0.05) col = paint * 1.18;
-        int cell = signRow(trade, u_year, modern);
         vec2 tp = vec2(x - W * 0.5, z - 0.5 * (fz0 + 0.05 + top - 0.09));
         float maxW = W - 2.0 * pil - 0.25;
-        float ink = word(cell, tp, 0.62, maxW, dp);
+        // A listed shop's name where it can be lettered at least 0.3 m high, else its listed trade.
+        float hn = named >= 0 ? min(0.62, maxW / max(nameInk(named), 0.05)) : 0.0;
+        int cell = signRow(named >= 0 ? nameTrade(named) : trade, u_year, modern);
+        bool byName = hn >= 0.3;
+        float ink = byName ? nameWord(named, tp, hn, dp) : word(cell, tp, 0.62, maxW, dp);
         vec3 letters = modern ? vec3(0.96) : ihash(bid, key, 36) < 0.6 ? vec3(0.86, 0.68, 0.32) : vec3(0.93, 0.90, 0.80);
-        if (!modern) col = mix(col, col * 0.4, word(cell, tp + vec2(-0.012, 0.012), 0.62, maxW, dp) * 0.7);
+        vec2 sp = tp + vec2(-0.012, 0.012);
+        if (!modern) col = mix(col, col * 0.4, (byName ? nameWord(named, sp, hn, dp) : word(cell, sp, 0.62, maxW, dp)) * 0.7);
         col = mix(col, letters, ink * mix(0.6, 1.0, detail));
       } else if (x < pil || x > W - pil) {
         // Pilasters with a sunk panel.
@@ -1353,7 +1375,9 @@ void main() {
     } else if (part == 6) {
       // Projecting signs (a_a: x out from the wall, y up, reach, height).
       int kind = int(v_c.z + 0.5);
-      int trade = int(v_c.w + 0.5);
+      int sinfo = int(v_c.w + 0.5);
+      // A listed shop's board names its listed trade in the directories' years (facades.ts signInfo).
+      int trade = (sinfo >> 5) > 0 && u_year >= NAME_FROM && u_year < NAME_UNTIL ? (sinfo >> 5) - 1 : sinfo & 31;
       float x = u, y = z, D = L, H = flags;
       vec3 iron = vec3(0.09, 0.09, 0.10);
       float a = 0.0;
