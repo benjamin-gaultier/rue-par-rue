@@ -62,6 +62,8 @@ export interface BuildingSpec {
   life: [number, number, number, number]
   /** The shops the directories list in the building, lettered on its shopfronts in their years (shopnames.ts). */
   shops?: ShopNames
+  /** A church's axis, west to east, as a unit vector: its pitched roof follows its Latin cross (latinCross). */
+  axis?: Pt
 }
 
 const NO_C = [0, 0, 0, 0]
@@ -392,6 +394,143 @@ export function insetEdges(poly: Poly, dist: number[][]): Poly | null {
 const ORDINARY = (style: number) => style === STYLE.old || style === STYLE.haussmann || style === STYLE.modern
 
 /**
+ * A church plan read from its outline, in axis coordinates: s along the
+ * axis (west to east), t across it. The nave runs along t = t0 with
+ * half-width w; the transept crosses it at s = sc with half-width v; the
+ * apse is a half-circle of radius w centred at s = sA.
+ */
+export interface LatinCross {
+  axis: Pt
+  t0: number
+  w: number
+  sc: number
+  v: number
+  sA: number
+}
+
+const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[xs.length >> 1]
+
+/** Where lines f = k cross the ring, every half metre: k and the lowest and highest g of the crossings. */
+function sections(f: number[], g: number[]): { at: number; lo: number; hi: number }[] {
+  const out: { at: number; lo: number; hi: number }[] = []
+  const end = Math.max(...f)
+  for (let k = Math.min(...f) + 0.25; k < end; k += 0.5) {
+    let lo = Infinity
+    let hi = -Infinity
+    for (let i = 0, j = f.length - 1; i < f.length; j = i++) {
+      if (f[i] > k === f[j] > k) continue
+      const x = g[j] + ((g[i] - g[j]) * (k - f[j])) / (f[i] - f[j])
+      lo = Math.min(lo, x)
+      hi = Math.max(hi, x)
+    }
+    if (hi > lo) out.push({ at: k, lo, hi })
+  }
+  return out
+}
+
+/**
+ * Read a Latin cross from a church's outline: the nave's half-width is the
+ * commonest half-width across the axis, the transept is what reaches past
+ * the nave walls, the apse rounds off the east end. Null if the outline is
+ * not that shape.
+ */
+export function latinCross(ring: Ring, axis: Pt): LatinCross | null {
+  const ss = ring.map((p) => p[0] * axis[0] + p[1] * axis[1])
+  const ts = ring.map((p) => p[1] * axis[0] - p[0] * axis[1])
+  const across = sections(ss, ts)
+  if (across.length < 20) return null
+  const w = median(across.map((c) => (c.hi - c.lo) / 2))
+  const t0 = median(across.filter((c) => Math.abs((c.hi - c.lo) / 2 - w) < 0.15 * w).map((c) => (c.lo + c.hi) / 2))
+  const arms = sections(ts, ss).filter((c) => Math.abs(c.at - t0) > w + 0.5)
+  if (arms.length < 8) return null
+  const v = median(arms.map((c) => (c.hi - c.lo) / 2))
+  const sc = median(arms.map((c) => (c.lo + c.hi) / 2))
+  const sA = Math.max(...ss) - w
+  if (v < 0.5 * w || v > 3 * w || sc - v < Math.min(...ss) + w || sc + v > sA - w) return null
+  return { axis, t0, w, sc, v, sA }
+}
+
+/**
+ * The roof of a Latin-cross church: a ridge along the nave and choir, a
+ * second one along the transept at the same height with gables at its ends
+ * and valleys where the two meet, and a faceted half-cone over the apse.
+ * Null if the apse cannot fan out from its centre.
+ */
+function crossRoof(ring: Ring, c: LatinCross, spec: BuildingSpec, owner: number, roofs: MeshData, probe: (a: Pt, b: Pt) => boolean): Placed | null {
+  const { axis, t0, w, sc, v, sA } = c
+  const S = (p: Pt) => p[0] * axis[0] + p[1] * axis[1]
+  const D = (p: Pt) => p[1] * axis[0] - p[0] * axis[1] - t0
+  const split = splitRing(splitRing(ring, S, [sc - v, sc, sc + v, sA]), D, [-w, 0, w])
+  // The apse's middle, within the nave's width, fans out from its centre.
+  const apse = clipRing(clipRing(clipRing(split, (p) => S(p) - sA), (p) => w - D(p)), (p) => D(p) + w)
+  const apex: Pt = [axis[0] * sA - axis[1] * t0, axis[1] * sA + axis[0] * t0]
+  const turn = ([a, b]: Pt[]) => (a[0] - apex[0]) * (b[1] - apex[1]) - (a[1] - apex[1]) * (b[0] - apex[0])
+  const edges = apse.map((a, i) => [a, apse[(i + 1) % apse.length]])
+  // Edges along the apse's chord pass through its centre; any edge facing away would fold the cone.
+  if (apse.length < 3 || edges.some((e) => turn(e) < -1e-4)) return null
+  const fan = edges.filter((e) => turn(e) > 1e-4)
+
+  // Church roofs are steep, about 55°, as for other churches (see roofFor).
+  const rise = Math.min(w * Math.tan((55 * Math.PI) / 180), 16)
+  const eave = Math.max(3.5, spec.height - rise / 2)
+  const zAt = (p: Pt) => {
+    const s = S(p)
+    const d = Math.abs(D(p))
+    const nave = 1 - (s > sA ? Math.hypot(s - sA, d) : d) / w
+    return eave + rise * Math.max(0, nave, 1 - Math.abs(s - sc) / v)
+  }
+  const naveSlope = Math.hypot(w, rise)
+  const transeptSlope = Math.hypot(v, rise)
+  const length = Math.max(...split.map(S)) - Math.min(...split.map(S))
+  // u, v on each face: along the ridge and up the slope, so lead seams run down it.
+  const uvs = {
+    nave: (p: Pt) => [S(p), (w - Math.abs(D(p))) * (naveSlope / w), length, naveSlope],
+    transept: (p: Pt) => [D(p), (v - Math.abs(S(p) - sc)) * (transeptSlope / v), length, transeptSlope],
+    flat: (p: Pt) => [S(p), D(p), length, naveSlope]
+  }
+  const emit = (part: Ring, kind: keyof typeof uvs) => {
+    if (part.length < 3 || Math.abs(signedArea(part)) < 0.05) return
+    for (const t of triangulate([signedArea(part) > 0 ? part : [...part].reverse()]))
+      face(roofs, owner, t.map((p) => [p[0], p[1], zAt(p)]) as never, t.map(uvs[kind]), [spec.roofMaterial, kind === 'flat' ? FACE.flat : FACE.slope, spec.style, spec.seed], spec.life)
+  }
+
+  // West of the apse: cells between the ridges, eaves and transept walls, each one plane.
+  const west = clipRing(split, (p) => sA - S(p))
+  const along = [-Infinity, sc - v, sc, sc + v, sA]
+  const side = [-Infinity, -w, 0, w, Infinity]
+  for (let i = 0; i < 4; i++)
+    for (let j = 0; j < 4; j++) {
+      let part = west
+      if (i > 0) part = clipRing(part, (p) => S(p) - along[i])
+      if (i < 3 && part.length >= 3) part = clipRing(part, (p) => along[i + 1] - S(p))
+      if (j > 0 && part.length >= 3) part = clipRing(part, (p) => D(p) - side[j])
+      if (j < 3 && part.length >= 3) part = clipRing(part, (p) => side[j + 1] - D(p))
+      const transept = i === 1 || i === 2
+      const nave = j === 1 || j === 2
+      if (transept && nave) {
+        // The crossing: a valley runs from its centre to each corner.
+        const valley = (p: Pt) => Math.abs(S(p) - sc) / v - Math.abs(D(p)) / w
+        emit(clipRing(part, valley), 'nave')
+        emit(clipRing(part, (p) => -valley(p)), 'transept')
+      } else emit(part, transept ? 'transept' : nave ? 'nave' : 'flat')
+    }
+
+  // The apse: a half-cone, one facet over each stretch of wall, flat at the eave beyond the nave's width.
+  const top: [number, number, number] = [apex[0], apex[1], eave + rise]
+  const round = (p: Pt) => Math.atan2(D(p), S(p) - sA) * w
+  for (const [a, b] of fan) {
+    const uv = (p: Pt) => [round(p), Math.max(0, w - Math.hypot(S(p) - sA, D(p))) * (naveSlope / w), length, naveSlope]
+    face(roofs, owner, [[a[0], a[1], zAt(a)], [b[0], b[1], zAt(b)], top], [uv(a), uv(b), [(round(a) + round(b)) / 2, naveSlope, length, naveSlope]], [spec.roofMaterial, FACE.slope, spec.style, spec.seed], spec.life)
+  }
+  const east = clipRing(split, (p) => S(p) - sA)
+  emit(clipRing(east, (p) => D(p) - w), 'flat')
+  emit(clipRing(east, (p) => -w - D(p)), 'flat')
+
+  const flags = split.map((a, i) => probe(a, split[(i + 1) % split.length]))
+  return { rings: [split], tops: [split.map(zAt)], party: [flags], eave, top: eave + rise }
+}
+
+/**
  * Roof triangles and wall tops for one footprint polygon. `party` flags the
  * edges against a neighbour: mansards rise straight up from them, as Paris
  * party walls do, and get no dormers there.
@@ -501,6 +640,13 @@ function roofFor(poly: Poly, spec: BuildingSpec, owner: number, roofs: MeshData,
       flags.push(f)
     })
     return { rings, tops, party: flags, eave, top: zt }
+  }
+
+  // A church whose outline is a Latin cross: nave, transept and apse each get their own roof.
+  if (spec.axis) {
+    const plan = latinCross(poly[0], spec.axis)
+    const placed = plan && crossRoof(poly[0], plan, spec, owner, roofs, probe)
+    if (placed) return placed
   }
 
   // Pitched roof: two slopes meeting on a ridge along the footprint's long
