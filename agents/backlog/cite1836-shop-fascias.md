@@ -1,7 +1,8 @@
 ---
 stream: cite1836
 priority: 3
-status: open
+status: done
+done: 2026-11-30, PR #55 — from 1830 to 1842 a listed shopkeeper's name is lettered over the listed trade on the fascia ("DESENCLOS" over "HORLOGER"): 0 → 479 fronts with a real name, of 571 listings in 400 buildings; generic lettering elsewhere and in other years; details shader 1.31 → 1.40 s under FXC; follow-ups in cite1836-shops-for-listings and robustness-name-atlas-packing
 added: 2026-11-27
 needs: [cite1836-shop-names]
 ---
