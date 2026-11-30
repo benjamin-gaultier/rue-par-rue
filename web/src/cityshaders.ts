@@ -11,7 +11,7 @@
 import { institutionFacades } from './institutionshaders'
 import { bridgeFacades } from './bridgeshaders'
 import { landmarkFacades } from './landmarkshaders'
-import { roadSurface } from './streetshaders'
+import { roadSurfaceBefore1900, roadSurfaceFrom1900 } from './streetshaders'
 import { signGlsl } from './signs'
 import { nameGlsl } from './shopnames'
 import { dressLib } from './dresslib'
@@ -1487,9 +1487,15 @@ void main() {
 }
 `
 
-export const groundFragment = /* glsl */ `
+/**
+ * The ground before 1900 or from 1900 on: two programs, so the worn, wet setts of the
+ * old streets cost nothing in the later years and the asphalt nothing in the old ones.
+ * City3D draws the one of the year (GROUND_FROM_YEAR).
+ */
+function groundFragment(old: boolean): string {
+  return /* glsl */ `
 ${common}
-${roadSurface}
+${old ? roadSurfaceBefore1900 : roadSurfaceFrom1900}
 varying vec3 v_world;
 varying float v_kind;
 void main() {
@@ -1504,16 +1510,25 @@ void main() {
   // The period look: setts darkened by mud and wet, unevenly, as in the photographs.
   col *= mix(1.0, 0.72 + 0.3 * noise(p * 0.22) + 0.08 * noise(p * 2.1), u_period);
   col *= 0.6 + 0.48 * max(u_sun.z, 0.0);
-  // Old streets (before 1900): wet in patches, darker there, and shining with the sky
+${
+  old
+    ? `  // Old streets: wet in patches, darker there, and shining with the sky
   // at a grazing angle, as the roadways do in the photographs.
-  float wet = (1.0 - step(1900.0, u_year)) * smoothstep(0.56, 0.7, noise(p * 0.11 + 7.0) * 0.7 + noise(p * 0.6) * 0.3);
+  float wet = smoothstep(0.56, 0.7, noise(p * 0.11 + 7.0) * 0.7 + noise(p * 0.6) * 0.3);
   float sheen = pow(1.0 - max(normalize(u_camera - v_world).z, 0.0), 4.0);
   col = mix(col, col * 0.55 + vec3(0.6, 0.62, 0.64) * (sheen * 0.5), wet);
-  float a = edgeFade(p) * 0.97;
+`
+    : ''
+}  float a = edgeFade(p) * 0.97;
   if (a < 0.02) discard;
   gl_FragColor = vec4(haze(col, v_world), a);
 }
 `
+}
+/** The year from which the ground takes its later program. */
+export const GROUND_FROM_YEAR = 1900
+export const groundBefore1900Fragment = groundFragment(true)
+export const groundFrom1900Fragment = groundFragment(false)
 
 /* ------------------------------------------------------------- water */
 

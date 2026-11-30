@@ -17,7 +17,8 @@ window.__harness = (async () => {
   const walls = (fam) => variant(S.wallFragment, fam)
   const progs = [
     ['water', S.groundVertex, S.waterFragment],
-    ['ground', S.groundVertex, S.groundFragment],
+    ['ground', S.groundVertex, S.groundBefore1900Fragment],
+    ['ground-1900', S.groundVertex, S.groundFrom1900Fragment],
     ['lawns', S.gardenVertex, S.gardenFragment],
     ['walls', S.wallVertex, walls([])],
     ['walls-bridges', S.wallVertex, walls(['WALL_BRIDGES'])],

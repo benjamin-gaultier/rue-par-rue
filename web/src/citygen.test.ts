@@ -259,4 +259,17 @@ describe('wall families', () => {
     expect(shaderVariant(src, ['WALL_LANDMARKS'])).toBe('a\nb\nlandmark\nc\n')
     expect(shaderVariant(src, [])).toBe('a\nb\nc\n')
   })
+
+  it('splits the ground into a program before 1900 and one from 1900', async () => {
+    const S = await import('./cityshaders')
+    expect(S.GROUND_FROM_YEAR).toBe(1900)
+    // Before 1900: old setts, macadam, wet patches; no asphalt.
+    expect(S.groundBefore1900Fragment).toContain('macadamAt(')
+    expect(S.groundBefore1900Fragment).toContain('float wet')
+    expect(S.groundBefore1900Fragment).not.toContain('asphaltAt(')
+    // From 1900: later setts and asphalt; no macadam, no wet patches.
+    expect(S.groundFrom1900Fragment).toContain('asphaltAt(')
+    expect(S.groundFrom1900Fragment).not.toContain('macadamAt(')
+    expect(S.groundFrom1900Fragment).not.toContain('float wet')
+  })
 })
