@@ -35,7 +35,7 @@ import {
   setSelection,
   styleCadastre
 } from './map'
-import { buildControls, buildPanel, buildTimebar, type ControlState, setPhotoStatus } from './ui'
+import { buildControls, buildPanel, buildTimebar, type ControlState, dismissable } from './ui'
 
 const BASE = import.meta.env.BASE_URL
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T
@@ -48,12 +48,12 @@ const map = createMap($('#map'), [initial.lon!, initial.lat!], initial.zoom!)
 map.addControl(new NavigationControl({ showCompass: false }), 'top-right')
 map.addControl(new AttributionControl({ compact: true }), 'bottom-right')
 
-/** On phones, keep the credits folded behind their (i) button: open, they cover the controls. */
-function foldCredits() {
-  if (!window.matchMedia('(max-width: 720px)').matches) return
+/** Fold the credits behind their (i) button where they would cover the controls: on phones, and while walking. */
+function foldCredits(always = false) {
+  if (!always && !window.matchMedia('(max-width: 720px)').matches) return
   map.getContainer().querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show')
 }
-map.once('idle', foldCredits)
+map.once('idle', () => foldCredits())
 map.addControl(new ScaleControl({ unit: 'metric' }), 'bottom-left')
 
 const basemaps = new BasemapSwitcher(map, BASE)
@@ -84,7 +84,8 @@ const timebar = buildTimebar($('#timebar'), {
     stopPlaying()
     setYear(y)
   },
-  onPlay: () => (playTimer ? stopPlaying() : startPlaying())
+  onPlay: () => (playTimer ? stopPlaying() : startPlaying()),
+  onAbout: () => ($('#about') as HTMLDialogElement).showModal()
 })
 
 function setYear(y: number) {
@@ -163,7 +164,7 @@ let compare: ThenNow | undefined
 
 function updatePhotoStatus() {
   const visible = controls.allYears ? photos.length : photos.filter((f) => inWindow(f.properties, state.year)).length
-  setPhotoStatus($('#photo-status'), photos.length, visible)
+  timebar.setPhotoCount(photos.length, visible)
 }
 
 function select(id: string | undefined, fly = false, resume?: string) {
@@ -243,21 +244,17 @@ async function openCompare(pic: TodayPicture, saved = parseAlignment(state.align
 
 /* ---------------------------------------------------------------- controls */
 
-buildControls(
-  $('#controls'),
-  controls,
-  (s) => {
-    Object.assign(controls, s)
-    styleCadastre(map, state.year, controls.cadastre)
-    photoDotsVisible()
-    refreshFrames()
-    if (map.getLayer('panoramax-sequences'))
-      map.setLayoutProperty('panoramax-sequences', 'visibility', controls.panoramax ? 'visible' : 'none')
-    filterPhotos(map, state.year, controls.allYears)
-    updatePhotoStatus()
-  },
-  () => ($('#about') as HTMLDialogElement).showModal()
-)
+buildControls($('#controls'), controls, (s) => {
+  Object.assign(controls, s)
+  styleCadastre(map, state.year, controls.cadastre)
+  photoDotsVisible()
+  refreshFrames()
+  if (map.getLayer('panoramax-sequences'))
+    map.setLayoutProperty('panoramax-sequences', 'visibility', controls.panoramax ? 'visible' : 'none')
+  filterPhotos(map, state.year, controls.allYears)
+  updatePhotoStatus()
+})
+dismissable($('#layers') as HTMLDetailsElement)
 $('#about-close').addEventListener('click', () => ($('#about') as HTMLDialogElement).close())
 
 /* ---------------------------------------------------------------------- 3D */
@@ -265,6 +262,12 @@ $('#about-close').addEventListener('click', () => ($('#about') as HTMLDialogElem
 const btn3d = $('#btn-3d') as HTMLButtonElement
 const banner3d = $('#banner-3d')
 const legend3d = $('#legend-3d')
+const about3d = $('#about-3d')
+about3d.addEventListener('click', () => {
+  const text = $('#about-3d-text')
+  text.hidden = !text.hidden
+  about3d.setAttribute('aria-expanded', String(!text.hidden))
+})
 for (const kind of ['standing', 'traced', 'reconstructed', 'later'] as const) {
   const chip = document.createElement('span')
   const sw = document.createElement('i')
@@ -333,7 +336,7 @@ function ensureCity(): Promise<void> {
         const note = document.createElement('p')
         note.className = 'banner-3d-error'
         note.textContent = `The detailed island cannot be drawn on this device: ${reason}. Showing plain blocks instead.`
-        banner3d.querySelector('.banner-3d-text')?.append(note)
+        banner3d.append(note)
       }
       await layer.load(AREA.files, modules, BASE)
       map.addLayer(layer, map.getLayer('photo-frames') ? 'photo-frames' : undefined)
@@ -375,7 +378,7 @@ function enter3D(fly = true) {
   banner3d.hidden = false
   btn3d.setAttribute('aria-pressed', 'true')
   document.body.classList.add('is-3d')
-  map.once('idle', foldCredits) // the 3D sources add their credits
+  map.once('idle', () => foldCredits()) // the 3D sources add their credits
   setYear(state.year) // reapply the basemap rule for 3D
   photoDotsVisible()
   city?.setVisible(true)
@@ -414,8 +417,8 @@ async function startWalk(at?: [number, number], heading?: number) {
   else await walker.start(here ? [c.lng, c.lat] : AREA.walk.start, here ? map.getBearing() : AREA.walk.bearing)
   basemaps.setDimmed(true)
   walkUi.hidden = false
-  banner3d.classList.add('is-walking')
-  document.body.classList.add('is-walking-mode')
+  document.body.classList.add('is-walking')
+  foldCredits(true)
   refreshFrames()
   updatePeriod()
   updateNearby()
@@ -427,8 +430,7 @@ function stopWalk(rise = true) {
   walker.stop()
   basemaps.setDimmed(false)
   walkUi.hidden = true
-  banner3d.classList.remove('is-walking')
-  document.body.classList.remove('is-walking-mode')
+  document.body.classList.remove('is-walking')
   updatePeriod()
   if (rise) map.easeTo({ zoom: 18, pitch: 62, duration: 900 })
 }

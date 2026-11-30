@@ -32,19 +32,21 @@ export interface Timebar {
   setBasemap(b: Basemap, nearestOnly: boolean): void
   setHistogram(bins: Bin[], binSize: number): void
   setPlaying(playing: boolean): void
+  /** How many of the loaded photographs the chosen years show. */
+  setPhotoCount(total: number, visible: number): void
 }
 
 export function buildTimebar(
   root: HTMLElement,
-  handlers: { onYear: (y: number) => void; onPlay: () => void }
+  handlers: { onYear: (y: number) => void; onPlay: () => void; onAbout: () => void }
 ): Timebar {
   const year = el('output', { class: 'tb-year', id: 'year-out', 'aria-live': 'polite' })
   const mapTitle = el('span', { class: 'tb-map-title' })
-  const mapDated = el('span', { class: 'tb-map-dated' })
-  const mapNote = el('span', { class: 'tb-map-note' })
+  const mapDated = el('span')
+  const mapNote = el('span')
+  const photoCount = el('span', { class: 'tb-photo-count' })
   const play = el('button', { class: 'tb-btn', type: 'button', id: 'play', 'aria-label': 'Play through the years' })
-  const back = el('button', { class: 'tb-btn', type: 'button', 'aria-label': 'Back ten years', text: '−10' })
-  const fwd = el('button', { class: 'tb-btn', type: 'button', 'aria-label': 'Forward ten years', text: '+10' })
+  const about = el('button', { class: 'link-btn', type: 'button', 'aria-label': 'Sources and licences' }, ['Sources', el('span', { class: 'tb-wide', text: ' & licences' })])
   const range = el('input', {
     type: 'range',
     id: 'year-range',
@@ -75,26 +77,18 @@ export function buildTimebar(
     ticks.append(t)
   }
 
-  const axis = el('div', { class: 'tb-axis', 'aria-hidden': 'true' })
-  for (let y = 1800; y <= 2000; y += 50) {
-    const a = el('span', { text: String(y) })
-    a.style.left = `${pct(y)}%`
-    axis.append(a)
-  }
-
   root.append(
     el('div', { class: 'tb-head' }, [
       year,
-      el('div', { class: 'tb-map' }, [mapTitle, el('span', { class: 'tb-map-meta' }, [mapDated, mapNote])]),
-      el('div', { class: 'tb-controls' }, [back, play, fwd])
+      el('div', { class: 'tb-map' }, [mapTitle, el('span', { class: 'tb-map-meta' }, [mapDated, mapNote, photoCount])]),
+      el('div', { class: 'tb-controls' }, [about, play])
     ]),
-    el('div', { class: 'tb-track' }, [band, hist, range, ticks, axis])
+    el('div', { class: 'tb-track' }, [band, hist, range, ticks])
   )
 
   range.addEventListener('input', () => handlers.onYear(Number(range.value)))
-  back.addEventListener('click', () => handlers.onYear(Number(range.value) - 10))
-  fwd.addEventListener('click', () => handlers.onYear(Number(range.value) + 10))
   play.addEventListener('click', handlers.onPlay)
+  about.addEventListener('click', handlers.onAbout)
 
   const api: Timebar = {
     setYear(y) {
@@ -124,6 +118,11 @@ export function buildTimebar(
       play.classList.toggle('is-playing', playing)
       play.setAttribute('aria-label', playing ? 'Pause' : 'Play through the years')
       play.textContent = playing ? '❚❚' : '▶'
+    },
+    setPhotoCount(total, visible) {
+      const n = (v: number) => v.toLocaleString('en')
+      photoCount.textContent = total === 0 ? 'No archive photographs loaded yet. Run the harvest to add them.' : `${n(visible)} of ${n(total)} photos`
+      photoCount.title = total === 0 ? '' : `${n(visible)} of ${n(total)} photographs shown for these years`
     }
   }
   api.setPlaying(false)
@@ -155,7 +154,7 @@ export function buildPanel(
   })
 
   const depthButton = (p: PhotoProps) => {
-    const b = el('button', { class: 'depth-btn', type: 'button' }, [
+    const b = el('button', { class: 'action-btn', type: 'button' }, [
       el('span', { text: 'View as a 3D photo' }),
       el('small', { text: 'AI depth estimate' })
     ])
@@ -164,7 +163,7 @@ export function buildPanel(
   }
 
   const standInButton = (p: PhotoProps) => {
-    const b = el('button', { class: 'standin-btn', type: 'button' }, [
+    const b = el('button', { class: 'action-btn', type: 'button' }, [
       el('span', { text: 'Stand where the photographer stood' }),
       el('small', { text: 'In the 3D streets of the year' })
     ])
@@ -199,8 +198,9 @@ export function buildPanel(
           el('figcaption', { text: p.credit ?? '' })
         ]),
         el('h2', { class: 'panel-title', text: p.title }),
-        standIn.has(p) ? standInButton(p) : null,
-        depth.has(p.id) ? depthButton(p) : null,
+        standIn.has(p) || depth.has(p.id)
+          ? el('div', { class: 'panel-actions' }, [standIn.has(p) ? standInButton(p) : null, depth.has(p.id) ? depthButton(p) : null])
+          : null,
         dl,
         p.url ? el('a', { class: 'archive-link', href: p.url, target: '_blank', rel: 'noopener', text: 'Open the archive record' }) : null,
         el('section', { class: 'today', 'aria-labelledby': 'today-h' }, [
@@ -235,7 +235,7 @@ export function buildPanel(
         return
       }
       const best = bestPicture(state.pictures)!
-      const compare = el('button', { class: 'compare-btn', type: 'button' }, [
+      const compare = el('button', { class: 'action-btn action-btn-primary', type: 'button' }, [
         el('span', { text: 'Compare then and now' }),
         el('small', { text: best.is360 ? '360° panorama' : 'street photo' })
       ])
@@ -266,12 +266,7 @@ export interface ControlState {
   panoramax: boolean
 }
 
-export function buildControls(
-  root: HTMLElement,
-  initial: ControlState,
-  onChange: (s: ControlState) => void,
-  onAbout: () => void
-) {
+export function buildControls(root: HTMLElement, initial: ControlState, onChange: (s: ControlState) => void) {
   const state = { ...initial }
   const box = (key: keyof ControlState, label: string, hint?: string) => {
     const input = el('input', { type: 'checkbox', id: `opt-${key}` })
@@ -282,20 +277,23 @@ export function buildControls(
     })
     return el('label', { for: `opt-${key}`, class: 'opt' }, [input, el('span', {}, [label, hint ? el('small', { text: hint }) : null])])
   }
-  const about = el('button', { type: 'button', class: 'about-btn', text: 'Sources & licences' })
-  about.addEventListener('click', onAbout)
   root.append(
     box('cadastre', 'Vasserot street plan', 'Surveyed 1810–1836 · ghosted after 1860'),
     box('photos', 'Archive photographs'),
     box('allYears', 'Photos from every year'),
-    box('panoramax', "Today's street imagery", 'Panoramax coverage'),
-    about
+    box('panoramax', "Today's street imagery", 'Panoramax coverage')
   )
 }
 
-export function setPhotoStatus(root: HTMLElement, total: number, visible: number) {
-  root.textContent =
-    total === 0
-      ? 'No archive photographs loaded yet. Run the harvest to add them.'
-      : `${visible.toLocaleString('en')} of ${total.toLocaleString('en')} photographs shown for these years`
+/** A <details> menu that closes on Escape or a click outside it. */
+export function dismissable(menu: HTMLDetailsElement) {
+  document.addEventListener('pointerdown', (e) => {
+    if (menu.open && !menu.contains(e.target as Node)) menu.open = false
+  })
+  menu.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !menu.open) return
+    e.stopPropagation()
+    menu.open = false
+    menu.querySelector('summary')?.focus()
+  })
 }
