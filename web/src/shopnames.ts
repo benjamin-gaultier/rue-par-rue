@@ -8,6 +8,9 @@
  * over when the runs run out are not drawn. Which run a name lands on is a
  * choice of this code, not a fact of the source.
  *
+ * The fascia letters the name over the listed trade's word (signs.ts), or
+ * the trade's word alone where the front is too narrow for the name.
+ *
  * A name shows only in the years around the directories (NAME_YEARS): shops
  * changed hands often, and no source here says who kept a shop before or
  * after. Outside those years, and in buildings with no listing, the fascia
@@ -38,7 +41,7 @@ export const NAME_ATLAS = { width: 2048, height: 4096, cols: 4, cellW: 512, cell
 export const MAX_NAMES = NAME_ATLAS.cols * (NAME_ATLAS.height / NAME_ATLAS.cellH - 1)
 const TRADE_PIXELS = NAME_ATLAS.width / 2
 
-/** A listed shop as a fascia letters it: the text, and the trade (index into TRADES) for a front too narrow for the name. */
+/** A listed shop as a fascia letters it: the name, and the listed trade (index into TRADES), lettered under it. */
 export interface ShopName {
   text: string
   trade: number
@@ -60,30 +63,6 @@ export function takeShopName(s: ShopNames | undefined): { cell: number; trade: n
   return { cell: s.cells.length - 1, trade: name.trade }
 }
 
-/** What the shopkeeper of each trade was called in the 1830s, after the name on the fascia. */
-const KEEPER: Record<string, string> = {
-  wine: 'MARCHAND DE VINS',
-  wine2: 'MARCHAND DE VINS',
-  bakery: 'BOULANGER',
-  tobacco: 'DÉBITANT DE TABAC',
-  cafe: 'LIMONADIER',
-  hotel: 'HÔTEL GARNI',
-  mercer: 'MERCIER',
-  books: 'LIBRAIRE',
-  butcher: 'BOUCHER',
-  horse: 'BOUCHER',
-  barber: 'COIFFEUR',
-  grocer: 'ÉPICIER',
-  pharmacy: 'PHARMACIEN',
-  dairy: 'FRUITIER',
-  pork: 'CHARCUTIER',
-  clocks: 'HORLOGER',
-  gold: 'ORFÈVRE',
-  stationer: 'PAPETIER',
-  restaurant: 'RESTAURATEUR',
-  pastry: 'PÂTISSIER'
-}
-
 /**
  * The name as a fascia would letter it: in capitals, without the
  * directory's bracketed first names and titles, except a widow's ("(Ve)").
@@ -95,15 +74,15 @@ export function fasciaName(name: string): string {
     .replace(/[,;.]+$/g, '')
     .replace(/\s+/g, ' ')
     .trim()
+  if (!bare) return ''
   return ((widow ? 'VEUVE ' : '') + bare).toLocaleUpperCase('fr')
 }
 
-/** The fascia's text for a listing with a trade ("ROUDERON ÉPICIER"), or null when it has none the fronts letter. */
+/** The name a listing letters, with its trade, or null when it has no trade the fronts letter. */
 export function shopNameOf(l: Listing): ShopName | null {
   if (!l.trade || !(l.trade in TRADE)) return null
-  const name = fasciaName(l.name)
-  if (!name) return null
-  return { text: `${name} ${KEEPER[l.trade] ?? ''}`.trim(), trade: TRADE[l.trade] }
+  const text = fasciaName(l.name)
+  return text ? { text, trade: TRADE[l.trade] } : null
 }
 
 /** The listed shops of a building, in the directory file's order, each name once. */

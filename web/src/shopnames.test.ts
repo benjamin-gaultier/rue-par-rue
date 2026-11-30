@@ -20,15 +20,15 @@ describe('the names on the fascias', () => {
     expect(fasciaName('Lebrun et Renault')).toBe('LEBRUN ET RENAULT')
   })
 
-  it('adds what the keeper of the listed trade was called', () => {
-    expect(shopNameOf(listing('Rouderon', 'grocer'))).toEqual({ text: 'ROUDERON ÉPICIER', trade: TRADE.grocer })
-    expect(shopNameOf(listing('Labitte', 'wine'))?.text).toBe('LABITTE MARCHAND DE VINS')
+  it('keeps the listed trade with the name, and only listings with a trade the fronts letter', () => {
+    expect(shopNameOf(listing('Rouderon', 'grocer'))).toEqual({ text: 'ROUDERON', trade: TRADE.grocer })
     expect(shopNameOf(listing('Rogat', undefined, 'graveur'))).toBeNull()
+    expect(shopNameOf(listing('(Ve)', 'books'))).toBeNull()
   })
 
   it('keeps each name once, in the directory order', () => {
     const names = shopNamesOf([listing('A', 'books'), listing('B'), listing('A', 'books'), listing('C', 'gold')])
-    expect(names.map((n) => n.text)).toEqual(['A LIBRAIRE', 'C ORFÈVRE'])
+    expect(names.map((n) => n.text)).toEqual(['A', 'C'])
   })
 
   it('gives out a cell only when a front takes the name, and none past the last listing', () => {

@@ -1139,6 +1139,12 @@ float nameWord(int cell, vec2 p, float h, vec4 dp) {
   vec2 uv = vec2((float(cell % 4) * NAME_CELL + 0.5 * NAME_CELL + c.x) / cols, (rows - 0.5 - float(cell / 4) + c.y) / rows);
   return textureGrad(u_names, uv, dp.xy / (h * vec2(cols, rows)), dp.zw / (h * vec2(cols, rows))).r;
 }
+// A fascia's lettering, p from its centre: the trade's word on one line, or, for a listed name (named >= 0),
+// the name hn high over the trade's word.
+float fasciaInk(int cell, int named, float hn, vec2 p, float maxW, vec4 dp) {
+  if (named < 0) return word(cell, p, 0.62, maxW, dp);
+  return max(nameWord(named, p - vec2(0.0, 0.09), hn, dp), word(cell, p + vec2(0.0, 0.15), 0.2, maxW, dp));
+}
 varying vec4 v_a;
 varying vec4 v_b;
 flat varying vec4 v_c;
@@ -1317,14 +1323,13 @@ void main() {
         if (!modern && z < fz0 + 0.05) col = paint * 1.18;
         vec2 tp = vec2(x - W * 0.5, z - 0.5 * (fz0 + 0.05 + top - 0.09));
         float maxW = W - 2.0 * pil - 0.25;
-        // A listed shop's name where it can be lettered at least 0.3 m high, else its listed trade.
-        float hn = named >= 0 ? min(0.62, maxW / max(nameInk(named), 0.05)) : 0.0;
+        // A listed shop letters its name over its listed trade where the name fits 0.15 m high, else the trade alone.
+        float hn = named >= 0 ? min(0.3, maxW / max(nameInk(named), 0.05)) : 0.0;
         int cell = signRow(named >= 0 ? nameTrade(named) : trade, u_year, modern);
-        bool byName = hn >= 0.3;
-        float ink = byName ? nameWord(named, tp, hn, dp) : word(cell, tp, 0.62, maxW, dp);
+        if (hn < 0.15) named = -1;
+        float ink = fasciaInk(cell, named, hn, tp, maxW, dp);
         vec3 letters = modern ? vec3(0.96) : ihash(bid, key, 36) < 0.6 ? vec3(0.86, 0.68, 0.32) : vec3(0.93, 0.90, 0.80);
-        vec2 sp = tp + vec2(-0.012, 0.012);
-        if (!modern) col = mix(col, col * 0.4, (byName ? nameWord(named, sp, hn, dp) : word(cell, sp, 0.62, maxW, dp)) * 0.7);
+        if (!modern) col = mix(col, col * 0.4, fasciaInk(cell, named, hn, tp + vec2(-0.012, 0.012), maxW, dp) * 0.7);
         col = mix(col, letters, ink * mix(0.6, 1.0, detail));
       } else if (x < pil || x > W - pil) {
         // Pilasters with a sunk panel.
