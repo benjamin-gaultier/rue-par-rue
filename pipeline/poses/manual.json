@@ -4,38 +4,38 @@
     {
       "id": "parismusees:320002473",
       "camera": {
-        "lon": 2.349548,
-        "lat": 48.853575,
+        "lon": 2.3487888,
+        "lat": 48.8536293,
         "height": 1.6,
-        "bearing": 6.5,
+        "bearing": 13.2,
         "pitch": 0.0,
         "roll": 0.0,
         "hfov": 52.0,
         "shift": 0.22
       },
       "crop": [0.2178, 0.2296, 0.7885, 0.6111],
-      "confidence": 0.3,
+      "confidence": 0.2,
       "by": "Claude (AI assistant), by eye",
-      "date": "2026-11-27",
-      "how": "Lined up in the stand-in view against the houses on the east side of the street, which still stand, and the kerb. When it was posed, the model of 1865 had no houses on the west side, so only one side could be matched."
+      "date": "2026-11-29",
+      "how": "Marville stood on the parvis Notre-Dame at the mouth of the rue d'Arcole and looked north up the street (vergue.com, Rue d'Arcole, 1865, with a map of his position). The first pose put him on the line of the street as widened in 1866, about 56 m east of this pose, inside houses on the north side of the rue du Cloître-Notre-Dame that stood until late 1865. Moved onto the open parvis on the axis of the old street and lined up on its vanishing point. The match stays poor: the model of 1865 shows the lane of the 1836 cadastre here, about 4.5 m wide, where the photo shows the street as widened in 1837, about 12 m wide, with its new houses. No source in the project draws that frontage. The trees in front of the camera are today's, not Marville's."
     },
     {
       "id": "parismusees:320002478",
       "camera": {
-        "lon": 2.3488,
-        "lat": 48.85378,
+        "lon": 2.3488194,
+        "lat": 48.8537353,
         "height": 1.6,
-        "bearing": 298.0,
+        "bearing": 300.0,
         "pitch": 0.0,
         "roll": 0.0,
         "hfov": 52.0,
         "shift": 0.25
       },
       "crop": [0.2146, 0.2176, 0.7879, 0.65],
-      "confidence": 0.3,
+      "confidence": 0.2,
       "by": "Claude (AI assistant), by eye",
-      "date": "2026-11-27",
-      "how": "Lined up in the stand-in view against the corner and arched windows of the foundling hospital on the left. When it was posed, the houses on the right were not in the model of 1865, so only the hospital could be matched."
+      "date": "2026-11-29",
+      "how": "Marville stood on the parvis Notre-Dame, facing the mouth of the rue d'Arcole, and looked along the rue Saint-Christophe (vergue.com, Rue Saint Christophe, 1865, with a map of his position). The first pose put him about 1-2 m inside the corner house of the rue Saint-Christophe and the rue d'Arcole, which stood until it was razed for the new Hôtel-Dieu in November-December 1865. Moved 5 m south onto the open parvis, 2.3 m from the nearest wall, and lined up against the corner of the foundling hospital on the left, the corner house on the right and the street's axis. The trees in front of the camera are today's, not Marville's."
     },
     {
       "id": "parismusees:320002496",

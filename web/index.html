@@ -22,39 +22,41 @@
       <main id="map" class="map" aria-label="Map of Paris"></main>
 
       <div class="side">
-        <div id="controls" class="controls" role="group" aria-label="Map layers"></div>
-        <button id="btn-3d" class="btn-3d" type="button" aria-pressed="false">
-          <span>Île de la Cité in 3D</span>
-          <small>Prototype · 1836 to today</small>
-        </button>
-        <p id="photo-status" class="photo-status"></p>
+        <details id="layers" class="menu">
+          <summary class="chip">Layers</summary>
+          <div id="controls" class="menu-body" role="group" aria-label="Map layers"></div>
+        </details>
+        <button id="btn-3d" class="chip" type="button" aria-pressed="false" title="Prototype · 1836 to today">Île de la Cité in 3D</button>
       </div>
 
       <section id="banner-3d" class="banner-3d" hidden aria-label="3D view">
-        <div class="banner-3d-text">
+        <div class="banner-3d-bar">
           <strong>Île de la Cité in 3D</strong>
-          <span>The whole island and the facing quays are drawn in detail: facades, roofs, gardens and trees, the quays, and each bridge as it stood that year, generated from each building’s age, height and roof type. Further out, plain blocks in the colours below. Demolished houses come from Vasserot’s cadastre, a few traced from his plans; their heights and facades are estimates. Click a photo or a building. Drag the year through the 1860s to watch Haussmann clear the island, one building site at a time.</span>
-          <p id="dress-note" class="dress-note" hidden></p>
-          <div id="legend-3d" class="legend-3d"></div>
-        </div>
-        <div class="banner-3d-actions">
-          <button id="walk-3d" type="button" class="tb-btn walk-btn">Walk the streets</button>
+          <button id="about-3d" type="button" class="link-btn" aria-expanded="false" aria-controls="about-3d-text">About<span class="tb-wide"> this view</span></button>
+          <button id="walk-3d" type="button" class="tb-btn tb-btn-primary">Walk the streets</button>
           <button id="exit-3d" type="button" class="tb-btn">Leave 3D</button>
         </div>
+        <p id="about-3d-text" class="banner-3d-about" hidden>The whole island and the facing quays are drawn in detail: facades, roofs, gardens and trees, the quays, and each bridge as it stood that year, generated from each building’s age, height and roof type. Further out, plain blocks in the colours below. Demolished houses come from Vasserot’s cadastre, a few traced from his plans; their heights and facades are estimates. Click a photo or a building. Drag the year through the 1860s to watch Haussmann clear the island, one building site at a time.</p>
+        <div id="legend-3d" class="legend-3d"></div>
+        <p id="dress-note" class="dress-note" hidden></p>
       </section>
 
       <div id="walk-ui" class="walk-ui" hidden>
+        <p class="walk-help"><span class="walk-help-keys"><span id="walk-keys">W A S D</span> or arrows to walk · <span id="walk-keys-turn">Q E</span> to turn · Shift to run · drag to look around · Esc to stop</span><span class="walk-help-touch">Hold an arrow to walk or turn · drag the view to look around</span></p>
         <button id="walk-photo" type="button" class="walk-photo" hidden></button>
         <p id="walk-dressed" class="walk-dressed" hidden></p>
-        <p class="walk-look"><button id="walk-look" type="button" class="walk-look-btn" aria-pressed="true">Period look</button><span id="walk-look-note"></span></p>
-        <p class="walk-help"><span class="walk-help-keys">Arrow keys or W A S D to walk · Shift to go faster · drag to look around and up · Esc to stop</span><span class="walk-help-touch">Hold an arrow to walk · drag the view to look around</span></p>
         <div class="walk-pad" role="group" aria-label="Walk">
-          <button type="button" data-key="arrowup" class="walk-up" aria-label="Walk forward">▲</button>
-          <button type="button" data-key="arrowleft" class="walk-left" aria-label="Turn left">◀</button>
-          <button type="button" data-key="arrowdown" class="walk-down" aria-label="Walk back">▼</button>
-          <button type="button" data-key="arrowright" class="walk-right" aria-label="Turn right">▶</button>
+          <button type="button" data-move="forward" class="walk-up" aria-label="Walk forward">▲</button>
+          <button type="button" id="walk-run" class="walk-run" aria-pressed="false" title="Keep the faster pace">Run</button>
+          <button type="button" data-move="turn-left" class="walk-left" aria-label="Turn left">◀</button>
+          <button type="button" data-move="back" class="walk-down" aria-label="Walk back">▼</button>
+          <button type="button" data-move="turn-right" class="walk-right" aria-label="Turn right">▶</button>
         </div>
-        <button id="walk-stop" type="button" class="tb-btn">Stop walking</button>
+        <div class="walk-bar">
+          <button id="walk-look" type="button" class="walk-look-btn" aria-pressed="true">Period look</button>
+          <span id="walk-look-note" class="walk-look-note"></span>
+          <button id="walk-stop" type="button" class="walk-stop">Stop walking</button>
+        </div>
       </div>
 
       <div id="standin" class="standin-root" hidden></div>

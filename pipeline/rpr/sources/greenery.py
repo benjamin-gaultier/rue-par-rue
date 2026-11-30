@@ -11,10 +11,18 @@ Dates are therefore reasoned, and stated as such:
   no source was found, is shown from UNKNOWN_GARDEN_YEAR and flagged;
 - a tree in a garden is planted when the garden opens;
 - a street tree is planted with the Second Empire's tree-lined quays and
-  boulevards, from STREET_TREES_FROM;
-- no tree grows inside a building standing that year: a tree on the site of
-  a demolished house is planted after the demolition, and trees that fall
-  inside today's buildings or in the river (mismatched positions) are left out.
+  boulevards, from STREET_TREES_FROM, but only once the land it stands on
+  is open (RULES says which rule set each tree's year):
+  - no tree grows inside a building standing that year: a tree on the site
+    of a demolished house is planted after the demolition;
+  - no street tree stands in an old street too narrow for trees: within
+    OLD_STREET_REACH_M of a house still standing, it waits for the house to
+    come down;
+  - no street tree stands on the parvis Notre-Dame before it was enlarged
+    (PARVIS_FROM, from the `parvis` clearance). No source dates the trees
+    of today's parvis;
+- trees that fall inside today's buildings or in the river (mismatched
+  positions) are left out.
 """
 
 from __future__ import annotations
@@ -26,12 +34,26 @@ from typing import Any, Callable
 
 from rpr import net, paths
 from rpr.areas import area_file, manifest_file
+from rpr.sources.clearances import CLEARANCES
+from rpr.sources.streets import GUTTER_WIDTHS
 
 TREES = "https://opendata.paris.fr/api/explore/v2.1/catalog/datasets/les-arbres/exports/json"
 APUR_FACILITIES = "https://carto2.apur.org/apur/rest/services/OPENDATA/EQUIPEMENT_EMPRISE/MapServer/0/query"
 GREEN_SPACES = 151  # APUR c_niv2: parks, gardens and squares
 
 STREET_TREES_FROM = 1855
+# The 1836 streets up to GUTTER_WIDTHS[1] wide between facades had a central
+# gutter and no pavements (rpr.sources.streets), so no room for a row of
+# trees. A street tree closer than half that width to a house still standing
+# is in such a street: it waits for the house to come down.
+OLD_STREET_REACH_M = GUTTER_WIDTHS[1] / 2
+# Today's parvis Notre-Dame - place Jean-Paul-II, record 14990 of the City of
+# Paris street outlines (Dénominations des emprises des voies actuelles, ODbL).
+STREET_OUTLINES = "https://opendata.paris.fr/api/explore/v2.1/catalog/datasets/denominations-emprises-voies-actuelles/records"
+PARVIS_STREET_ID = 14990
+# The rue Neuve-Notre-Dame and the rue Saint-Christophe were taken into the
+# parvis about 1874; before that the parvis was a quarter of today's.
+PARVIS_FROM = next(c["until"] for c in CLEARANCES if c["id"] == "parvis")
 UNKNOWN_GARDEN_YEAR = 1950
 # APUR facility id -> (name, year opened, note). Years from the City of
 # Paris history panels and pages (paris.fr, "Histoire de Paris" signs).
@@ -52,6 +74,58 @@ GARDENS: dict[int, tuple[str, int, str]] = {
         "The first Haussmannian square, laid out by Alphand and opened in 1856 (paris.fr, napoleon.org)",
     ),
 }
+
+# Why a tree has its planting year: the `rule` column of the rows indexes this
+# list, written to the file's metadata. Every year is reasoned.
+RULES: list[dict[str, Any]] = [
+    {
+        "id": "garden",
+        "note": "Planted when its garden opened (the garden's year and its source are in `gardens`).",
+    },
+    {
+        "id": "street",
+        "note": f"Street tree planted with the Second Empire's tree-lined quays and boulevards, from {STREET_TREES_FROM}.",
+    },
+    {
+        "id": "house",
+        "note": "On the site of a demolished house: planted in the few years after it came down (the house's year and its source are in the model).",
+    },
+    {
+        "id": "old-street",
+        "note": f"Within {OLD_STREET_REACH_M:g} m of a house standing after {STREET_TREES_FROM}: the 1836 street here was at most {GUTTER_WIDTHS[1]:g} m wide, with a central gutter and no pavements, so no room for trees. Planted in the few years after the house came down.",
+    },
+    {
+        "id": "parvis",
+        "note": f"On today's parvis Notre-Dame, which took its size about {PARVIS_FROM} when the rue Neuve-Notre-Dame and the rue Saint-Christophe were taken into it (Ville de Paris street names, record {PARVIS_STREET_ID}). Marville's photographs of 1865 show no trees there. No source dates today's trees: planted in the few years from {PARVIS_FROM}.",
+    },
+]
+RULE = {r["id"]: i for i, r in enumerate(RULES)}
+
+
+def planting(key: str, garden_year: int | None, inside_until: list[int], beside_until: list[int], on_parvis: bool) -> tuple[int, int]:
+    """(year planted, index in RULES) for one tree: the latest of the years its land allows.
+
+    `inside_until`: years the demolished buildings covering the tree came down.
+    `beside_until`: the same for houses within OLD_STREET_REACH_M of a street tree."""
+    if garden_year is not None:
+        years = [(garden_year + jitter(key, 4), RULE["garden"])]
+    else:
+        years = [(STREET_TREES_FROM + jitter(key, 4), RULE["street"])]
+        if beside_until:
+            years.append((max(beside_until) + 1 + jitter(key, 3), RULE["old-street"]))
+        if on_parvis:
+            years.append((PARVIS_FROM + jitter(key, 4), RULE["parvis"]))
+    if inside_until:
+        years.append((max(inside_until) + 1 + jitter(key, 3), RULE["house"]))
+    return max(years)
+
+
+def fetch_parvis() -> dict:
+    """Today's parvis Notre-Dame as a GeoJSON geometry (City of Paris street outlines)."""
+    query = {"where": f"id={PARVIS_STREET_ID}", "select": "geo_shape"}
+    outline = net.fetch_json(f"{STREET_OUTLINES}?{urllib.parse.urlencode(query)}", timeout=120)["results"][0]["geo_shape"]
+    return outline.get("geometry", outline)
+
 
 # Tree groups the app draws differently, by genus.
 GROUPS = {
@@ -152,8 +226,16 @@ def palace_gardens(area: str, water: list) -> list[dict]:
 
 
 def build(area: str = "cite", log: Callable[[str], Any] = print) -> dict:
+    import numpy as np
+    import shapely
+    from pyproj import Transformer
     from shapely.geometry import Point, box, mapping, shape
     from shapely.strtree import STRtree
+
+    lambert = Transformer.from_crs(4326, 2154, always_xy=True)
+
+    def metric(geom):
+        return shapely.transform(geom, lambda xy: np.column_stack(lambert.transform(xy[:, 0], xy[:, 1])))
 
     site = json.loads((area_file(area, "site")).read_text())
     model = json.loads((area_file(area, "model")).read_text())
@@ -202,8 +284,14 @@ def build(area: str = "cite", log: Callable[[str], Any] = print) -> dict:
             life = (p.get("from", 1851), 1e4)
         buildings.append((shape(f["geometry"]), life))
     tree_index = STRtree([b[0] for b in buildings])
+    # Houses that came down after the first street trees, in metres: a street
+    # tree beside one stands in an old street too narrow for trees.
+    old = [(metric(g), int(end)) for g, (start, end) in buildings if start <= -1e4 and STREET_TREES_FROM < end < 1e4]
+    old_index = STRtree([g for g, _ in old])
+    parvis = shape(fetch_parvis()).buffer(0)
 
     rows, skipped = [], {"outside the area": 0, "inside a building today": 0, "in the river": 0}
+    rules = [0] * len(RULES)
     area_box = box(*ground_box)
     for t in fetch_trees(ground_box):
         pt = t.get("geo_point_2d") or {}
@@ -218,8 +306,7 @@ def build(area: str = "cite", log: Callable[[str], Any] = print) -> dict:
             continue
         key = str(t.get("idbase"))
         garden_year = next((year for g, year in garden_shapes if g.contains(p)), None)
-        planted = (garden_year if garden_year is not None else STREET_TREES_FROM) + jitter(key, 4)
-        blocked = False
+        inside, blocked = [], False
         for i in tree_index.query(p):
             geom, (start, end) = buildings[i]
             if not geom.contains(p):
@@ -227,10 +314,15 @@ def build(area: str = "cite", log: Callable[[str], Any] = print) -> dict:
             if end >= 1e4:
                 blocked = True  # a building that stands today covers the tree: positions disagree
                 break
-            planted = max(planted, int(end) + 1 + jitter(key, 3))
+            inside.append(int(end))
         if blocked:
             skipped["inside a building today"] += 1
             continue
+        pm = metric(p)
+        near = (old[i] for i in old_index.query(pm.buffer(OLD_STREET_REACH_M)))
+        beside = [end for g, end in near if 0 < g.distance(pm) <= OLD_STREET_REACH_M]
+        planted, rule = planting(key, garden_year, inside, beside, parvis.contains(p))
+        rules[rule] += 1
         group = group_of(t.get("genre"))
         girth = t.get("circonferenceencm") or 0
         rows.append(
@@ -242,6 +334,7 @@ def build(area: str = "cite", log: Callable[[str], Any] = print) -> dict:
                 planted,
                 int(girth) if isinstance(girth, (int, float)) and 0 < girth < 800 else 0,
                 1 if garden_year is not None else 0,
+                rule,
             ]
         )
     rows.sort()
@@ -253,14 +346,17 @@ def build(area: str = "cite", log: Callable[[str], Any] = print) -> dict:
                     "trees_source": "Ville de Paris, Les arbres (Paris Data, ODbL)",
                     "gardens_source": "APUR, EQUIPEMENT_EMPRISE (ODbL)",
                     "street_trees_from": STREET_TREES_FROM,
-                    "notes": "Planting years are reasoned: trees in a garden from its opening, street trees from the Second Empire, never inside a building standing that year.",
+                    "parvis_source": f"Ville de Paris, Dénominations des emprises des voies actuelles, record {PARVIS_STREET_ID} (ODbL)",
+                    "notes": "Planting years are reasoned: trees in a garden from its opening, street trees from the Second Empire once their land is open: never inside a building standing that year, in an old street too narrow for trees, or on the parvis Notre-Dame before it was enlarged. The rule column says which rule set each year.",
+                    "rules": [r | {"reasoned": True, "trees": n} for r, n in zip(RULES, rules)],
                 },
                 "gardens": {"type": "FeatureCollection", "features": gardens},
-                "trees": {"fields": ["lon", "lat", "height_m", "group", "planted", "girth_cm", "in_garden"], "rows": rows},
+                "trees": {"fields": ["lon", "lat", "height_m", "group", "planted", "girth_cm", "in_garden", "rule"], "rows": rows},
             },
             ensure_ascii=False,
             separators=(",", ":"),
         )
     )
     log(f"greenery: {len(gardens)} gardens ({sum(g['properties']['dated'] for g in gardens)} dated), {len(rows)} trees; skipped {skipped} -> {out.relative_to(paths.REPO_ROOT)}")
+    log(f"greenery: planting years set by {dict(zip((r['id'] for r in RULES), rules))}; {sum(1 for r in rows if r[4] <= 1865)} trees standing in 1865")
     return {"area": area, "file": manifest_file(area, "greenery"), "gardens": len(gardens), "trees": len(rows)}

@@ -100,6 +100,31 @@ def test_segment_reads_a_sheet_drawn_in_ink_from_its_walls(tmp_path):
     assert (built > 0).sum() == (prop > 0).sum()
 
 
+def test_segment_closes_an_ink_drawing_whose_side_is_drawn_thin(tmp_path):
+    def draw(cv2, img):
+        # An L of thick walls; the shop front on the right is a thin double line
+        # (rue de Perpignan n°11). The hull of the walls alone cuts a diagonal.
+        cv2.line(img, (200, 300), (450, 300), (30, 30, 30), 11)
+        cv2.line(img, (200, 300), (200, 700), (30, 30, 30), 11)
+        cv2.line(img, (200, 700), (300, 700), (30, 30, 30), 11)
+        cv2.line(img, (300, 700), (450, 700), (30, 30, 30), 2)
+        cv2.line(img, (450, 300), (450, 700), (30, 30, 30), 2)
+        cv2.line(img, (440, 310), (440, 700), (30, 30, 30), 2)
+        # A neighbour's wall across a gap stays out.
+        cv2.line(img, (600, 300), (600, 700), (30, 30, 30), 11)
+
+    path = _sheet(tmp_path, draw)
+    prop, *_ = vp.segment(path)
+    assert prop[680, 430] == 0  # the walls alone: their hull cuts the corner
+    prop, _, _, _, how = vp.segment(path, thin=True)
+    assert how == vp.SEGMENT_INK
+    ys, xs = (prop > 0).nonzero()
+    assert abs(xs.max() - 451) < 8 and abs(ys.max() - 705) < 8
+    # The corner the hull would cut off is inside.
+    assert prop[680, 430] > 0
+    assert prop[500, 600] == 0
+
+
 def test_segment_keeps_the_pink_wash_when_the_building_is_washed(tmp_path):
     def draw(cv2, img):
         cv2.rectangle(img, (200, 300), (400, 700), (150, 140, 235), -1)  # washed rooms

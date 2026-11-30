@@ -1,7 +1,8 @@
 ---
 stream: cite1836
 priority: 3
-status: open
+status: done
+done: 2026-11-29, PR #48 — an ink reading that is rejected is read again with the thin lines that join its walls (a side drawn as a thin double line left the walls open, and their hull cut a diagonal): 120 → 125 traced (rue des Marmousets n°15, rue Chanoinesse n°8 and n°12, rue de Perpignan n°11, rue de la Vieille-Draperie n°18), none lost or changed, median IoU 0.83; rue de la Pelleterie n°9 still fits only turned back; the sheets that draw the neighbours too are in cite1836-ink-neighbours
 added: 2026-11-22
 needs: []
 ---
