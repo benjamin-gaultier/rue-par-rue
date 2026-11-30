@@ -1,7 +1,8 @@
 ---
 stream: look
 priority: 2
-status: open
+status: done
+done: 2026-11-30, PR #65 — judges prefer the change on all 5 aimed shots (14 of 15 votes) and on 10 of 11 changed targets, none lost; grey range p5–p95 licorne 0.19–0.55 → 0.11–0.69; no slot growth
 added: 2026-11-30
 needs: []
 ---
