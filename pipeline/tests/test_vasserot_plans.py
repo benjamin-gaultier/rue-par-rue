@@ -154,6 +154,31 @@ def test_segment_ignores_a_number_written_in_red_beside_an_ink_drawing(tmp_path)
     assert how == vp.SEGMENT_INK
 
 
+def test_segment_reads_a_grey_wash_across_a_white_stair_hall(tmp_path):
+    def draw(cv2, img):
+        # Two rooms washed grey (rue du Cloître-Notre-Dame, 1851), a white stair hall between.
+        cv2.rectangle(img, (200, 300), (400, 470), (160, 160, 160), -1)
+        cv2.rectangle(img, (200, 520), (400, 700), (160, 160, 160), -1)
+        cv2.rectangle(img, (200, 300), (400, 700), (30, 30, 30), 3)
+        # A room washed pink on the same sheet is built too.
+        cv2.rectangle(img, (400, 520), (480, 700), (150, 140, 235), -1)
+
+    path = _sheet(tmp_path, draw)
+    assert vp.segment(path)[4] != vp.SEGMENT_GREY
+    prop, built, _, walls_only, how = vp.segment(path, grey=True)
+    assert how == vp.SEGMENT_GREY and not walls_only
+    ys, xs = (prop > 0).nonzero()
+    assert abs(ys.min() - 300) < 10 and abs(ys.max() - 700) < 10 and abs(xs.max() - 480) < 10
+    assert built[400, 300] and built[600, 300] and built[600, 440]
+
+
+def test_segment_refuses_a_grey_reading_of_walls_alone(tmp_path):
+    def draw(cv2, img):
+        cv2.rectangle(img, (200, 300), (400, 700), (150, 150, 150), 11)  # grey walls, rooms unwashed
+
+    assert vp.segment(_sheet(tmp_path, draw), grey=True) is None
+
+
 def test_stray_mark():
     drawing = (100, 100, 400, 500)
     assert vp.stray_mark((120, 120, 40, 40), drawing)  # a washed corner inside the drawing
