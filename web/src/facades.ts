@@ -14,6 +14,7 @@
  */
 
 import type { MeshData, Pt } from './citygen'
+import { takeShopName, type ShopNames } from './shopnames'
 import { TRADES } from './signs'
 
 type Life = [number, number, number, number]
@@ -396,8 +397,24 @@ export function addSign(m: MeshData, ctx: Ctx, a: Pt, b: Pt, u: number, z0: numb
   quad(m, ctx, [[p[0], p[1], z0], [q[0], q[1], z0], [q[0], q[1], z1], [p[0], p[1], z1]], [[0, 0, out, H], [out, 0, out, H], [out, H, out, H], [0, H, out, H]], [t[0], t[1], 0], c, life)
 }
 
-/** What the ground floor of each shop gets: a casing, an awning, projecting signs. */
-export function addShopfronts(m: MeshData, ctx: Ctx, a: Pt, b: Pt, style: number, sid: number, wall: number, layout: GroundLayout, ground: number, life: Life) {
+/**
+ * The value a casing and an awning carry (c.w): the shop's generic trade (5 bits), its first
+ * bay (5 bits) and, from bit 10, the atlas cell of its listed name plus one (0: none).
+ */
+export function shopInfo(trade: number, start: number, nameCell = -1): number {
+  return trade + 32 * start + 1024 * (nameCell + 1)
+}
+
+/** The value a projecting sign carries (c.w): its generic trade, and from bit 5 the listed trade plus one (0: none). */
+export function signInfo(trade: number, listed = -1): number {
+  return trade + 32 * (listed + 1)
+}
+
+/**
+ * What the ground floor of each shop gets: a casing, an awning, projecting signs.
+ * `names`: the shops the directories list in the building, given out one per run in order.
+ */
+export function addShopfronts(m: MeshData, ctx: Ctx, a: Pt, b: Pt, style: number, sid: number, wall: number, layout: GroundLayout, ground: number, life: Life, names?: ShopNames) {
   const { bw, bays: n, codes } = layout
   const isShop = (k: number) => k >= 0 && k < n && codes[k % codes.length] !== BAY.plain && codes[k % codes.length] !== BAY.door
   for (const [s, e] of shopRuns(codes, n)) {
@@ -407,7 +424,8 @@ export function addShopfronts(m: MeshData, ctx: Ctx, a: Pt, b: Pt, style: number
     if (u1 - u0 < 1.2) continue
     const h = (salt: number) => ihash(sid, wall * 32 + s, salt)
     const trade = tradeOf(sid, wall, s)
-    const info = trade + 32 * s
+    const named = takeShopName(names)
+    const info = shopInfo(trade, s, named?.cell)
     // Casings: wooden fronts applied to old houses from the early 19th century, from the start on later ones.
     const casingTop = style === OLD ? ground - 0.15 : style === HAUSSMANN ? Math.min(ground - 0.4, 3.9) : ground - 0.3
     const casingFrom = style === OLD ? 1790 + Math.floor(h(20) * 50) : life[0]
@@ -422,16 +440,20 @@ export function addShopfronts(m: MeshData, ctx: Ctx, a: Pt, b: Pt, style: number
     // Projecting signs, square to the wall at the end of the shop.
     const su = h(24) < 0.5 ? u0 + 0.25 : u1 - 0.25
     const name = TRADES[trade].name
+    // A listed shop hangs the emblem of its listed trade (emblems are gone by the 1880s, when later signs come);
+    // its board names that trade in the names' years.
+    const emblem = named ? TRADES[named.trade].name : name
+    const sign = signInfo(trade, named?.trade)
     const add = (kind: number, from: number, until: number, z0: number, z1: number, out: number) => {
       const f = Math.max(from, life[0])
       const t = Math.min(until, life[1])
-      if (f < t) addSign(m, ctx, a, b, su, z0, z1, out, kind, trade, [f, t, life[2], life[3]])
+      if (f < t) addSign(m, ctx, a, b, su, z0, z1, out, kind, sign, [f, t, life[2], life[3]])
     }
     const zs = ground + 0.15
     // Small hanging emblems, before 1860: an ordinance of 1761 had banned large signs.
     if (h(25) < 0.55) {
       const until = 1855 + Math.floor(h(26) * 30)
-      const kind = name.startsWith('wine') ? SIGN.grapes : name === 'barber' ? SIGN.basin : name === 'tobacco' ? SIGN.carrot : SIGN.board
+      const kind = emblem.startsWith('wine') ? SIGN.grapes : emblem === 'barber' ? SIGN.basin : emblem === 'tobacco' ? SIGN.carrot : SIGN.board
       add(kind, kind === SIGN.carrot ? 1815 : 0, until, zs, zs + 0.9, 0.85)
     }
     // Flag signs from about 1880, lit signs after 1960.

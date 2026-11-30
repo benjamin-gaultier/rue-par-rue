@@ -11,6 +11,7 @@
  * Pure geometry, no WebGL: the layer in city3d.ts uploads the arrays.
  */
 
+import type { ShopNames } from './shopnames'
 import { ShapeUtils, Vector2 } from 'three'
 import {
   addBalconyRail,
@@ -59,6 +60,8 @@ export interface BuildingSpec {
   seed: number
   /** [from, until, gapFrom, gapUntil]: shown when from <= year < until, outside the gap. */
   life: [number, number, number, number]
+  /** The shops the directories list in the building, lettered on its shopfronts in their years (shopnames.ts). */
+  shops?: ShopNames
 }
 
 const NO_C = [0, 0, 0, 0]
@@ -741,7 +744,7 @@ export function addBuilding(spec: BuildingSpec, owner: number, walls: MeshData, 
       if (capA) wallQuad(own, owner, f.a, A, f.za, f.za, corbel, [-t[0], -t[1], 0], 1, fb, spec.life, [PART.wall, sid * 64, 0, 0], g)
       if (capB) wallQuad(own, owner, B, f.b, f.zb, f.zb, corbel, t, 1, fb, spec.life, [PART.wall, sid * 64, 0, 0], g)
     } else wallQuad(own, owner, f.a, f.b, f.za, f.zb, f.L, f.n, 0, fb, spec.life, wc)
-    if (!courtyard) addShopfronts(details, { owner, b: fb, life: spec.life, id: sid * 64 + f.idx }, f.a, f.b, spec.style, sid, f.idx, layout, floorLayout(spec.style, f.eave, floorH).ground, spec.life)
+    if (!courtyard) addShopfronts(details, { owner, b: fb, life: spec.life, id: sid * 64 + f.idx }, f.a, f.b, spec.style, sid, f.idx, layout, floorLayout(spec.style, f.eave, floorH).ground, spec.life, spec.shops)
   }
 
   // Cornices, string courses and balconies along the street sides.
