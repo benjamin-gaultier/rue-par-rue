@@ -125,6 +125,7 @@ The detailed island has 3,162 buildings across all years: 3,030 from the model a
 
 - Identical vertices are merged behind an index, normals are stored as bytes and years as 16-bit integers (`web/src/meshpack.ts`).
 - Tree crowns have three levels of detail by distance (180, 80 and 20 faces, within 160 m, 450 m and beyond), refilled when the camera moves 30 m.
+- The shaders are compiled in the background before the first frame (`compileAsync`), so the page does not freeze. The plain blocks show until they are ready.
 
 ##### Baseline: the Cité alone
 
@@ -173,6 +174,7 @@ Time, from `node tools/baseline/measure.mjs`. "Draw" is one frame drawn and fini
 | phone-sized | 2026 | 12.4 | 1.9 / 4.8 | 2.3 / 4.1 | 723,000 / 777,000 |
 
 - The first 3D frame took 12 to 15 s over three runs, with no network time in it. Compiling the shaders is a large part (8.6 s with FXC alone, below).
+- Since 2026-11-30 the shaders compile on the browser's own threads before the first frame. Measured that day with an empty profile, the first 3D frame came after 6.9 to 8.6 s, against 11.9 to 14.7 s on main just before. The longest the page stayed frozen during the load fell from 9.7 s to 0.8 s (building the meshes); before, the whole compile ran in one call on the first frame.
 - Draw times move by a millisecond or two from run to run. Frames were painted every 20 ms in every run, the refresh interval of this PC's screen: none was late. The detailed layer makes 33 or 34 draw calls.
 - No real phone has been measured yet.
 

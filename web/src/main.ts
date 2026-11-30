@@ -344,7 +344,8 @@ function ensureCity(): Promise<void> {
       city.setYear(state.year)
       city.setPeriod(period.current?.scene ?? 0)
       city.setVisible(model.active)
-      model.setHideFocus(true)
+      // The plain blocks stay until the city's shaders are compiled (City3D.ready).
+      void layer.ready.then(() => model.setHideFocus(true))
       walker.extraBlock = (p) => city?.isBlocked(p, state.year) ?? false
       walker.skipIds = city.buildingIds
       city.onDress = showDressing
