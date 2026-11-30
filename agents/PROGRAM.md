@@ -11,6 +11,7 @@ Scheduled Claude sessions improve Rue par Rue on their own, one workstream each,
 | `quarters` | Take the detailed 3D model beyond the Cité, one quarter at a time | quarters in 3D, buildings, data size, frame time on this PC and a phone-sized viewport |
 | `robustness` | Fast and reliable everywhere, Windows Chrome and phones first | FXC compile time per shader, time to first 3D frame, GPU memory, bundle size, test count |
 | `era1920` | The Cité of 1900–1929 with facades from its dated photos: the photo where a wall was photographed, a facade generated from the photos of the same street where it was not, each labelled (README roadmap, phase 5) | photos of the era with a full camera pose, walls with a photo, walls generated, walls still drawn by rule, texture download size and GPU memory |
+| `look` | Dropped at eye level in a street of the old Cité (1790–1865), you feel you have landed in old Paris ([LOOK.md](LOOK.md)) | judge majority on the target shots of `tools/shots/` (wins, losses, mean scores out of 25 against `agents/backlog/look-baseline.md`), defects two judges see, street frame time, FXC compile time, bundle size |
 
 Each scheduled task names its stream. Work only on items of your stream.
 
@@ -51,12 +52,14 @@ gh pr create --draft --base main --title "<what it does, in plain words>" --body
 - One item per run, about two hours of work. If an item is bigger, do the first useful slice, and write the rest as new items.
 - Measure before and after with the stream's numbers. Spot-check data changes by hand (open 10 to 20 changed records and compare them with their source).
 - Add tests for new logic. Update the README where the numbers or commands it gives change.
-- Web changes: run the app from your worktree in the background on your stream's port, so the streams never clash (`npm run dev -- --host 127.0.0.1 --port <port> --strictPort`; photos 5174, cite1836 5175, quarters 5176, robustness 5177, era1920 5178), and look at the change in a browser when a browser tool is available (open `http://127.0.0.1:<port>`). Stop the server before the run ends. For anything 3D, open the Île de la Cité in 3D at 1790, 1836, 1900 and today, walk the streets, and check there is no "could not be drawn" message and no console error. If you could not look, say so in the PR.
+- Web changes: run the app from your worktree in the background on your stream's port, so the streams never clash (`npm run dev -- --host 127.0.0.1 --port <port> --strictPort`; photos 5174, cite1836 5175, quarters 5176, robustness 5177, era1920 5178, look 5179), and look at the change in a browser when a browser tool is available (open `http://127.0.0.1:<port>`). Stop the server before the run ends. For anything 3D, open the Île de la Cité in 3D at 1790, 1836, 1900 and today, walk the streets, and check there is no "could not be drawn" message and no console error. If you could not look, say so in the PR.
 - In the same PR, set the item's `status: done` with a `done:` line (date, PR number, one-line result), and add new items for the follow-ups you found.
 
 ### 5. Check
 
 Run the checks in CLAUDE.md for each side you touched (both if in doubt). Shader changes: also measure compile times with `tools/fxc/` and give them in the PR.
+
+The `look` stream also runs its review here, before shipping: see "The look stream" below.
 
 ### 6. Ship
 
@@ -89,6 +92,34 @@ Merge your own PR with `gh pr merge <n> --merge` only when all of these hold:
 After merging, tidy up: `git switch --detach origin/main` (after a fetch), `git branch -D <branch>`, `git push origin --delete <branch>`.
 
 Otherwise mark it ready for review, comment why it waits for the owner, and say so in the report. Never use `--admin`, never push to `main`, never force-push a branch other sessions may have checked out.
+
+## The look stream
+
+The `look` stream changes how the old streets look, not what stands where: read [LOOK.md](LOOK.md) for the goal and what is free and fixed. Its items are `agents/backlog/look-*.md`, and each names the target shots it aims at. When it has no open item, its grooming step is the critic ([look/critic.md](look/critic.md)) run as a fresh subagent on new shots of main.
+
+### Review
+
+After step 4 and the checks of step 5, with no other work in the PR:
+
+1. Build `origin/main` in a second worktree, `C:\Users\brgau\Projects\rue-par-rue\.claude\worktrees\agent-look-main`: `git worktree add .claude/worktrees/agent-look-main --detach origin/main` once, then on later runs `git -C <it> switch --detach origin/main` after the fetch; `npm ci` when the lock file changed; `npm run build`.
+2. From the stream's worktree, with the change built: `node tools/shots/shots.mjs ab --measure --before-dist <agent-look-main>/web/dist --after-dist web/dist --out review/shots`. Keep `--gl gpu`, the default, and run nothing else on the GPU meanwhile. Look at `review/shots/sheet.png` yourself first: a change that does not show, or shows where it should not, is not ready for the judges.
+3. `node agents/look/kit.mjs refs`, then `node agents/look/kit.mjs packets --shots review/shots --out review/judges`.
+4. Run the reviewers as fresh subagents (the Agent tool), each with no context but what its prompt says ([look/README.md](look/README.md)): three judges, each with [look/judge.md](look/judge.md) and its own `review/judges/judge-N` folder, and the truth reviewer with [look/truth.md](look/truth.md) and `git diff origin/main...HEAD > review/diff.txt`. Save each answer in `review/`. Never show a judge the diff, the PR, the item or another judge's answer.
+5. `node agents/look/kit.mjs tally --packets review/judges --answers review/judges/answer-1.txt,review/judges/answer-2.txt,review/judges/answer-3.txt --aims <the item's target shots>`.
+6. If the change touches a shader: `python -I tools/fxc/check.py --vite-port 5179`, on main and on the change.
+7. Put in the PR body: the tally table, the truth verdict, the contact sheet (attach `review/shots/sheet.png`), and before → after for the street frame time (`changes.json`, `measure`), FXC time and instruction slots, and bundle size (`changes.json`, `bundle`). Never commit `review/` or `shots/`.
+
+A change that fails the review does not merge. Try once more if the judges or the truth reviewer point at something fixable; otherwise turn the PR back to draft, write the tally and what was tried in a comment, set the item `status: blocked` with the reason, and end the run.
+
+### Merge rule
+
+On top of the rules of "Merging" below, a `look` PR merges only when all of these hold:
+
+- **Judges:** two of three judges prefer the change on every target shot its item aims at; on no shot, target or guard, do two of three prefer main; and no defect that two judges see on the change is new. `kit.mjs tally` prints PASS.
+- **Frame time:** the median street draw time (`rpr.measure()`, through `--measure`) is not worse than main's by more than 10 % or 0.3 ms, whichever is larger (run noise).
+- **FXC:** no shader's instruction slots grow, and no compile time grows by more than 15 % (run noise), on this PC.
+- **Bundle:** the built JS and CSS (`changes.json`, `bundle`) grow by no more than 2 KB, or by a size the PR justifies line by line.
+- **Truth:** the truth reviewer passes. The stream cannot overrule its veto; only the owner can, in a PR comment.
 
 ## Generated data
 
@@ -126,7 +157,7 @@ One file per item, `agents/backlog/<stream>-<slug>.md`, so that parallel PRs nev
 
 ```markdown
 ---
-stream: photos            # photos | cite1836 | quarters | robustness | era1920
+stream: photos            # photos | cite1836 | quarters | robustness | era1920 | look
 priority: 2               # 1 = first
 status: open              # open | blocked | done
 added: 2026-11-20
