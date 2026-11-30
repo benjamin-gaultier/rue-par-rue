@@ -1503,6 +1503,11 @@ void main() {
   // The period look: setts darkened by mud and wet, unevenly, as in the photographs.
   col *= mix(1.0, 0.72 + 0.3 * noise(p * 0.22) + 0.08 * noise(p * 2.1), u_period);
   col *= 0.6 + 0.48 * max(u_sun.z, 0.0);
+  // Old streets (before 1900): wet in patches, darker there, and shining with the sky
+  // at a grazing angle, as the roadways do in the photographs.
+  float wet = (1.0 - step(1900.0, u_year)) * smoothstep(0.56, 0.7, noise(p * 0.11 + 7.0) * 0.7 + noise(p * 0.6) * 0.3);
+  float sheen = pow(1.0 - max(normalize(u_camera - v_world).z, 0.0), 4.0);
+  col = mix(col, col * 0.55 + vec3(0.6, 0.62, 0.64) * (sheen * 0.5), wet);
   float a = edgeFade(p) * 0.97;
   if (a < 0.02) discard;
   gl_FragColor = vec4(haze(col, v_world), a);
