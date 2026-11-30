@@ -1,7 +1,8 @@
 ---
 stream: cite1836
 priority: 3
-status: open
+status: done
+done: 2026-11-30, PR #66: where the block atlas marks the whole parcel built, the way whose bottom (the street front on the sheets) faces the house's address point is taken, and the drawing slid toward that point: 131 → 134 traced (rue Basse-des-Ursins n°15, rue Haute-des-Ursins n°3 et 5, rue de la Cité n°9), none lost or changed, 104 → 105 parcels on a traced footprint in the model; the same check shows 35 overlap fits half turned (follow-up in cite1836-half-turned-fits)
 added: 2026-11-28
 needs: [cite1836-open-yards]
 ---
