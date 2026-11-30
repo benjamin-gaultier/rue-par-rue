@@ -19,3 +19,9 @@ pipeline/cache/directories/
 # Claude Code: personal settings and session worktrees
 .claude/settings.local.json
 .claude/worktrees/
+
+# Marville photos fetched for the look reviewers (agents/look/kit.mjs refs)
+agents/look/cache/
+# Outputs of the shots tool and the look review (tools/shots, agents/look)
+/shots/
+/review/

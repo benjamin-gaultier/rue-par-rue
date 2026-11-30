@@ -1,0 +1,93 @@
+{
+ "$comment": "Marville photos the look reviewers compare the shots with (agents/look/README.md). Fixed: change them only in a PR of their own, since scores from different references do not compare. All CC0, Paris Musées / Musée Carnavalet. Fetched to agents/look/cache/ by `node agents/look/kit.mjs refs`.",
+ "references": [
+  {
+   "id": "parismusees:320002222",
+   "title": "Rue de la Licorne, vue prise de la rue Constantine, 4ème arrondissement, Paris",
+   "year": 1865,
+   "creator": "Charles Marville",
+   "image": "https://www.parismuseescollections.paris.fr/sites/default/files/styles/pm_diaporama_zoom/public/atoms/images/CAR/lpdp_61067-10.jpg",
+   "url": "https://www.parismuseescollections.paris.fr/fr/musee-carnavalet/oeuvres/rue-de-la-licorne-vue-prise-de-la-rue-constantine-4eme-arrondissement-paris",
+   "credit": "Paris Musées / Musée Carnavalet, Histoire de Paris (CC0)",
+   "license": "CC0-1.0",
+   "judge": true
+  },
+  {
+   "id": "parismusees:320002451",
+   "title": "Rue du Haut-Moulin, vue prise de la rue de Glatigny, 4ème arrondissement, Paris.",
+   "year": 1865,
+   "creator": "Charles Marville",
+   "image": "https://www.parismuseescollections.paris.fr/sites/default/files/styles/pm_diaporama_zoom/public/atoms/images/CAR/lpdp_34478-2.jpg",
+   "url": "https://www.parismuseescollections.paris.fr/fr/musee-carnavalet/oeuvres/rue-du-haut-moulin-vue-prise-de-la-rue-de-glatigny-4eme-arrondissement",
+   "credit": "Paris Musées / Musée Carnavalet, Histoire de Paris (CC0)",
+   "license": "CC0-1.0",
+   "judge": true
+  },
+  {
+   "id": "parismusees:320002470",
+   "title": "Rue des Marmousets, vue prise de la rue Saint-Landry, 4ème arrondissement, Paris.",
+   "year": 1865,
+   "creator": "Charles Marville",
+   "image": "https://www.parismuseescollections.paris.fr/sites/default/files/styles/pm_diaporama_zoom/public/atoms/images/CAR/lpdp_61067-13.jpg",
+   "url": "https://www.parismuseescollections.paris.fr/fr/musee-carnavalet/oeuvres/rue-des-marmousets-vue-prise-de-la-rue-saint-landry-4eme-arrondissement",
+   "credit": "Paris Musées / Musée Carnavalet, Histoire de Paris (CC0)",
+   "license": "CC0-1.0",
+   "judge": true
+  },
+  {
+   "id": "parismusees:320002448",
+   "title": "Rue des Trois-Canettes, vue prise de la rue de la Licorne, 4ème arrondissement, Paris",
+   "year": 1865,
+   "creator": "Charles Marville",
+   "image": "https://www.parismuseescollections.paris.fr/sites/default/files/styles/pm_diaporama_zoom/public/atoms/images/CAR/lpdp_34479-14.jpg",
+   "url": "https://www.parismuseescollections.paris.fr/fr/musee-carnavalet/oeuvres/rue-des-trois-canettes-vue-prise-de-la-rue-de-la-licorne-4eme",
+   "credit": "Paris Musées / Musée Carnavalet, Histoire de Paris (CC0)",
+   "license": "CC0-1.0",
+   "judge": false
+  },
+  {
+   "id": "parismusees:320002474",
+   "title": "Rue Haute-des-Ursins, vue prise de la rue Saint-Landry, 4ème arrondissement, Paris.",
+   "year": 1865,
+   "creator": "Charles Marville",
+   "image": "https://www.parismuseescollections.paris.fr/sites/default/files/styles/pm_diaporama_zoom/public/atoms/images/CAR/lpdp_61067-16.jpg",
+   "url": "https://www.parismuseescollections.paris.fr/fr/musee-carnavalet/oeuvres/rue-haute-des-ursins-vue-prise-de-la-rue-saint-landry-4eme-arrondissement",
+   "credit": "Paris Musées / Musée Carnavalet, Histoire de Paris (CC0)",
+   "license": "CC0-1.0",
+   "judge": false
+  },
+  {
+   "id": "parismusees:320002499",
+   "title": "Rue Chanoinesse, vue prise de la rue des Chantres, 4ème arrondissement, Paris",
+   "year": 1865,
+   "creator": "Charles Marville",
+   "image": "https://www.parismuseescollections.paris.fr/sites/default/files/styles/pm_diaporama_zoom/public/atoms/images/CAR/lpdp_61068-5.jpg",
+   "url": "https://www.parismuseescollections.paris.fr/fr/musee-carnavalet/oeuvres/rue-chanoinesse-vue-prise-de-la-rue-des-chantres-4eme-arrondissement-paris",
+   "credit": "Paris Musées / Musée Carnavalet, Histoire de Paris (CC0)",
+   "license": "CC0-1.0",
+   "judge": false
+  },
+  {
+   "id": "parismusees:320002481",
+   "title": "Rue Saint-Christophe, vue prise de la rue de la Cité, 4ème arrondissement, Paris",
+   "year": 1865,
+   "creator": "Charles Marville",
+   "image": "https://www.parismuseescollections.paris.fr/sites/default/files/styles/pm_diaporama_zoom/public/atoms/images/CAR/lpdp_34478-11.jpg",
+   "url": "https://www.parismuseescollections.paris.fr/fr/musee-carnavalet/oeuvres/rue-saint-christophe-vue-prise-de-la-rue-de-la-cite-4eme-arrondissement",
+   "credit": "Paris Musées / Musée Carnavalet, Histoire de Paris (CC0)",
+   "license": "CC0-1.0",
+   "judge": false
+  },
+  {
+   "id": "parismusees:320002476",
+   "title": "Rue de la Colombe, vue prise du côté du quai, 4ème arrondissement, Paris.",
+   "year": 1865,
+   "creator": "Charles Marville",
+   "image": "https://www.parismuseescollections.paris.fr/sites/default/files/styles/pm_diaporama_zoom/public/atoms/images/CAR/lpdp_71365-57.jpg",
+   "url": "https://www.parismuseescollections.paris.fr/fr/musee-carnavalet/oeuvres/rue-de-la-colombe-vue-prise-du-cote-du-quai-4eme-arrondissement-paris",
+   "credit": "Paris Musées / Musée Carnavalet, Histoire de Paris (CC0)",
+   "license": "CC0-1.0",
+   "judge": false
+  }
+ ]
+}
