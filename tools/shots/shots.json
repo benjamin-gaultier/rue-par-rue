@@ -1,0 +1,252 @@
+{
+ "$comment": "Eye-level shots for the look stream (agents/LOOK.md). Positions are [lon, lat] on a street centre line of the 1836 network (gutters in streets-cite.json); heading is the compass bearing; a walk follows a centre line (path), looking 6 m ahead; near names the closest Marville caption, for orientation only. Change a shot only with a reason in the PR: old pictures stop comparing.",
+ "viewport": {
+  "width": 1280,
+  "height": 720
+ },
+ "height": 1.7,
+ "lookUp": 4,
+ "clock": 10,
+ "shots": [
+  {
+   "id": "1836-licorne",
+   "year": 1836,
+   "role": "target",
+   "near": "rue de la Licorne",
+   "pos": [
+    2.347437,
+    48.854117
+   ],
+   "heading": 20
+  },
+  {
+   "id": "1836-haut-moulin",
+   "year": 1836,
+   "role": "target",
+   "near": "rue du Haut-Moulin",
+   "pos": [
+    2.348297,
+    48.855342
+   ],
+   "heading": 132
+  },
+  {
+   "id": "1836-arcole",
+   "year": 1836,
+   "role": "target",
+   "near": "rue de Constantine / rue d’Arcole",
+   "pos": [
+    2.348894,
+    48.853742
+   ],
+   "heading": 32
+  },
+  {
+   "id": "1836-saint-christophe",
+   "year": 1836,
+   "role": "target",
+   "near": "rue Saint-Christophe",
+   "pos": [
+    2.347312,
+    48.853792
+   ],
+   "heading": 114
+  },
+  {
+   "id": "1836-marmousets",
+   "year": 1836,
+   "role": "target",
+   "near": "rue des Marmousets",
+   "pos": [
+    2.349509,
+    48.854889
+   ],
+   "heading": 49
+  },
+  {
+   "id": "1836-barillerie",
+   "year": 1836,
+   "role": "target",
+   "near": "the long street east of the Palais",
+   "pos": [
+    2.345432,
+    48.854933
+   ],
+   "heading": 130
+  },
+  {
+   "id": "1790-chanoinesse",
+   "year": 1790,
+   "role": "target",
+   "near": "rue Chanoinesse",
+   "pos": [
+    2.351141,
+    48.853451
+   ],
+   "heading": 172
+  },
+  {
+   "id": "1865-chanoinesse",
+   "year": 1865,
+   "role": "target",
+   "near": "rue Chanoinesse",
+   "pos": [
+    2.351141,
+    48.853451
+   ],
+   "heading": 172
+  },
+  {
+   "id": "1790-gervais-laurent",
+   "year": 1790,
+   "role": "target",
+   "near": "rue Gervais-Laurent",
+   "pos": [
+    2.347178,
+    48.855505
+   ],
+   "heading": 110
+  },
+  {
+   "id": "1790-harlay",
+   "year": 1790,
+   "role": "target",
+   "near": "rue de Harlay",
+   "pos": [
+    2.343831,
+    48.85544
+   ],
+   "heading": 120
+  },
+  {
+   "id": "1865-cloitre",
+   "year": 1865,
+   "role": "target",
+   "near": "rue du Cloître-Notre-Dame",
+   "pos": [
+    2.350562,
+    48.853218
+   ],
+   "heading": 27
+  },
+  {
+   "id": "1865-colombe",
+   "year": 1865,
+   "role": "target",
+   "near": "rue de la Colombe",
+   "pos": [
+    2.350604,
+    48.854619
+   ],
+   "heading": 132
+  },
+  {
+   "id": "1900-arcole",
+   "year": 1900,
+   "role": "guard",
+   "near": "rue d’Arcole (Haussmann’s street)",
+   "pos": [
+    2.3501,
+    48.8547
+   ],
+   "heading": 207
+  },
+  {
+   "id": "1900-cite",
+   "year": 1900,
+   "role": "guard",
+   "near": "rue de la Cité (Haussmann’s street)",
+   "pos": [
+    2.34763,
+    48.8543
+   ],
+   "heading": 18
+  },
+  {
+   "id": "today-arcole",
+   "year": "today",
+   "role": "guard",
+   "near": "rue d’Arcole (Haussmann’s street)",
+   "pos": [
+    2.3501,
+    48.8547
+   ],
+   "heading": 207
+  },
+  {
+   "id": "today-cite",
+   "year": "today",
+   "role": "guard",
+   "near": "rue de la Cité (Haussmann’s street)",
+   "pos": [
+    2.34763,
+    48.8543
+   ],
+   "heading": 18
+  }
+ ],
+ "walks": [
+  {
+   "id": "walk-1836-barillerie",
+   "year": 1836,
+   "near": "the long street east of the Palais",
+   "path": [
+    [
+     2.345369,
+     48.854968
+    ],
+    [
+     2.34541,
+     48.854946
+    ],
+    [
+     2.34544,
+     48.854927
+    ],
+    [
+     2.345472,
+     48.854902
+    ],
+    [
+     2.345598,
+     48.854789
+    ],
+    [
+     2.345687,
+     48.854714
+    ],
+    [
+     2.345802,
+     48.854625
+    ],
+    [
+     2.345849,
+     48.854594
+    ],
+    [
+     2.345875,
+     48.85458
+    ],
+    [
+     2.345943,
+     48.854548
+    ],
+    [
+     2.34604,
+     48.854511
+    ],
+    [
+     2.346202,
+     48.854455
+    ],
+    [
+     2.346396,
+     48.85439
+    ]
+   ],
+   "start": 4,
+   "step": 7,
+   "frames": 12
+  }
+ ]
+}

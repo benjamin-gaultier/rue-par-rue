@@ -44,6 +44,7 @@ With npm, give options after `--`: `npm run smoke -- --gl gpu --years 1790,1836,
 | --- | --- |
 | `smoke.mjs` | Starts the server and the browser, drives the page, prints the result |
 | `lib.mjs` | What counts as a failure, and the static file server. Tested by `web/test/smoke.test.mjs` |
+| `browser.mjs` | Starts headless Chrome and talks to it over the DevTools protocol; shared with the shots tool ([../shots/README.md](../shots/README.md)) |
 
 The test reads the page through `window.rpr`, which `web/src/main.ts` sets when the address has `?debug`, and through `City3D.frames`, the number of frames of the detailed island drawn without error.
 

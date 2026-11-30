@@ -685,8 +685,31 @@ if (DEBUG) {
     if (!city) throw new Error('The detailed area did not load')
     return (await import('./measure')).measure(map, city, AREA, state.year, startWalk, options)
   }
+  /**
+   * Put the camera at a fixed spot for the shots tool (tools/shots): walking,
+   * at `height` metres (1.7 by default) and `lookUp` degrees above the horizon,
+   * moved out of any building of that year, with the walk's keys held so nothing moves it.
+   */
+  const setCamera = async (v: { pos: [number, number]; heading: number; lookUp?: number; height?: number; year?: number }) => {
+    if (v.year !== undefined && v.year !== state.year) setYear(v.year)
+    if (!walker.active) await startWalk(v.pos, v.heading)
+    // Step out of any building that stands there this year, as the walk would.
+    const view = { pos: v.pos, heading: v.heading, lookUp: v.lookUp ?? 0, height: v.height ?? 1.7, roll: 0 }
+    walker.lookFrom(view)
+    walker.resume()
+    walker.held = true
+    walker.lookFrom({ ...view, pos: walker.view.pos })
+    updatePeriod()
+    return walker.view
+  }
+  /** Stop the clock the animations see at `seconds` (and the period grain), or let it run again with null. */
+  const freeze = (seconds: number | null) => {
+    document.documentElement.classList.toggle('rpr-frozen', seconds !== null)
+    if (city) city.clock = seconds === null ? undefined : () => seconds
+    map.triggerRepaint()
+  }
   Object.assign(window, {
-    rpr: { map, basemaps, state, setPhotos, select, openCompare, setYear, startWalk, city: () => city, walker, measure, standIn, standing: () => standing, period }
+    rpr: { map, basemaps, state, setPhotos, select, openCompare, setYear, startWalk, city: () => city, walker, measure, standIn, standing: () => standing, period, setCamera, freeze }
   })
 }
 
