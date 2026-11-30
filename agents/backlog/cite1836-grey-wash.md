@@ -1,7 +1,8 @@
 ---
 stream: cite1836
 priority: 3
-status: open
+status: done
+done: 2026-11-30, PR #64: a last reading for a grey wash (with any pink rooms), fitted only at the sheet's own scale inside its parcel: 125 → 131 traced, none lost or changed, median IoU 0.83 → 0.84; the four Cloître sheets are read but none fits (follow-up in cite1836-cloitre-fits); the six traced are quai des Orfèvres n°4 bis and five sheets washed pink in part
 added: 2026-11-28
 needs: []
 ---

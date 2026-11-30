@@ -495,6 +495,40 @@ building: the sheet is read from its walls. (On the Cité the fragments cover
 
 SEGMENT_PINK = "pink wash"
 SEGMENT_INK = "ink walls"
+SEGMENT_GREY = "grey or mixed wash"
+
+GREY_BELOW = (15, 100)
+"""A grey wash is this much darker than the sheet's paper in L* (0-255): the
+rue du Cloître-Notre-Dame sheets of 1851 (plans 8123, 8127, 8128, 8129) wash
+their rooms 30 to 75 below the paper; ink is 60 to 140 below, but in strokes
+too thin to survive the opening in `grey_wash`."""
+GREY_A = 4
+"""A grey wash keeps the paper's a* within this (pink is 5 or more above it)."""
+GREY_B = 2
+"""A grey wash is no yellower than the paper by more than this in b* (the
+Cloître sheets' wash is 4 to 10 less yellow than their paper)."""
+
+
+GREY_JOIN = 61
+"""Grey rooms this many px apart (at 2,000 px a sheet) are one drawing: the
+Cloître houses are cut by stair halls and passages left white."""
+GREY_NEAR = 31
+GREY_CLOSE = 41
+GREY_FILL = 25
+"""A pale grey wash is patchy (quai des Orfèvres n°4 bis is 6 to 23 below its
+paper): the washed patches are closed over gaps this wide (px)."""
+
+
+def grey_wash(L, da, db, paper_l: int):
+    """Rooms washed grey: darker than the paper, neither pink nor yellower.
+
+    The opening drops handwriting, ink lines and the edges of the walls.
+    """
+    import cv2
+    import numpy as np
+
+    grey = (L < paper_l - GREY_BELOW[0]) & (L > paper_l - GREY_BELOW[1]) & (np.abs(da) <= GREY_A) & (db <= GREY_B)
+    return cv2.morphologyEx(grey.astype(np.uint8) * 255, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)))
 
 
 def biggest_cluster(mask, grow: int):
@@ -616,7 +650,7 @@ def walled_area(walls, dark=None, box=None):
     return filled
 
 
-def segment(path: Path, thin: bool = False):
+def segment(path: Path, thin: bool = False, grey: bool = False):
     """Return (property_mask, built_mask, bbox, walls_only, how) for a sheet, or None.
 
     Colour is measured against the sheet's own paper (Lab a* and b* minus
@@ -628,6 +662,10 @@ def segment(path: Path, thin: bool = False):
     ink drawing (INK_SHARE), the walled area is the building (`how` is
     SEGMENT_INK and `walls_only` is True). With `thin`, walls left open on a
     side are closed by the thin lines that join them (`walled_area`).
+
+    With `grey`, the wash looked for is grey, not pink (`grey_wash`), and the
+    walls are not read: some sheets of about 1851 wash their rooms in grey
+    (`how` is SEGMENT_GREY).
     """
     import cv2
     import numpy as np
@@ -642,16 +680,22 @@ def segment(path: Path, thin: bool = False):
     paper_l = int(np.median(L))
     pink = ((da >= 5) & (da - np.maximum(db, 0) // 2 >= 4) & (L > 60)).astype(np.uint8) * 255
     pink = cv2.morphologyEx(pink, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    if grey:
+        # A room washed pink on a grey sheet is built too (quai des Orfèvres
+        # n°4 bis: a lean-to "built by a tenant"). The same opening as the
+        # grey's drops the brown handwriting beside the drawing.
+        rooms = cv2.morphologyEx(pink, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)))
+        pink = cv2.bitwise_or(grey_wash(L, da, db, paper_l), rooms)
 
     # The drawing is the largest cluster once rooms are merged.
-    found = biggest_cluster(pink, 25) if int((pink > 0).sum()) >= 800 else None
+    found = biggest_cluster(pink, GREY_JOIN if grey else 25) if int((pink > 0).sum()) >= 800 else None
     H, W = pink.shape
     # A frame or a strip of the scanner's background is not a building.
     if found is not None and touches_edge(found[1], pink.shape):
         found = None
     walls = ink_walls(L, paper_l)
     ink = biggest_cluster(walls, 25)
-    if ink is not None and not touches_edge(ink[1], pink.shape):
+    if not grey and ink is not None and not touches_edge(ink[1], pink.shape):
         dark = (L < paper_l - 60).astype(np.uint8) * 255 if thin else None
         enclosed = walled_area(cv2.bitwise_and(walls, ink[0]), dark, ink[1])
         if enclosed is not None and (found is None or stray_mark(found[1], ink[1])):
@@ -663,7 +707,8 @@ def segment(path: Path, thin: bool = False):
         return None
     cluster, (x, y, w, h), _ = found
     built = cv2.bitwise_and(pink, cluster)
-    built = cv2.morphologyEx(built, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
+    k = GREY_FILL if grey else 9
+    built = cv2.morphologyEx(built, cv2.MORPH_CLOSE, np.ones((k, k), np.uint8))
 
     # Fill small holes (gaps along walls); keep large ones (courtyards).
     contours, hierarchy = cv2.findContours(built, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
@@ -674,9 +719,10 @@ def segment(path: Path, thin: bool = False):
 
     # Property: built part plus courtyards closed by dark boundary lines.
     dark = (L < paper_l - 70).astype(np.uint8) * 255
-    near = cv2.dilate(cluster, np.ones((15, 15), np.uint8))
+    near = cv2.dilate(cluster, np.ones((GREY_NEAR, GREY_NEAR) if grey else (15, 15), np.uint8))
     lines = cv2.bitwise_and(dark, near)
-    prop = cv2.morphologyEx(cv2.bitwise_or(built, lines), cv2.MORPH_CLOSE, np.ones((21, 21), np.uint8))
+    k = GREY_CLOSE if grey else 21
+    prop = cv2.morphologyEx(cv2.bitwise_or(built, lines), cv2.MORPH_CLOSE, np.ones((k, k), np.uint8))
     contours, _ = cv2.findContours(prop, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     if not contours:
         return None
@@ -693,11 +739,16 @@ def segment(path: Path, thin: bool = False):
 
     # Sheets that colour only the walls: the walled area is the building.
     walls_only = (built > 0).sum() < 0.35 * (prop_filled > 0).sum()
+    if walls_only and grey:
+        # Grey found only along the walls is the walls' own ink (rue de la
+        # Licorne n°7, rue du Haut-Moulin n°3), not a wash: the hull of it
+        # cut shapes the drawings do not have.
+        return None
     if walls_only:
         built = prop_filled.copy()
     pad = 10
     bbox = (max(0, x - pad), max(0, y - pad), min(W, x + w + pad), min(H, y + h + pad))
-    return prop_filled, built, bbox, bool(walls_only), SEGMENT_PINK
+    return prop_filled, built, bbox, bool(walls_only), SEGMENT_GREY if grey else SEGMENT_PINK
 
 
 def mask_polygons(mask, simplify_px: float = 2.0):
@@ -1126,7 +1177,7 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
 
     out_dir = CACHE / "plans"
     out_dir.mkdir(parents=True, exist_ok=True)
-    features, stats = [], {"no parcel match": 0, "no drawing found": 0, "poor fit": 0, "traced": 0, "image missing": 0, "wrong scale": 0, "turned": 0, "turned back": 0, "ink read in part": 0, "open yard": 0, "own scale": 0, "scan of another house": 0, "thin lines": 0}
+    features, stats = [], {"no parcel match": 0, "no drawing found": 0, "poor fit": 0, "traced": 0, "image missing": 0, "wrong scale": 0, "turned": 0, "turned back": 0, "ink read in part": 0, "open yard": 0, "own scale": 0, "scan of another house": 0, "thin lines": 0, "grey wash": 0}
     for p in plans:
         if p.id not in matches or any(pid not in parcels for pid in matches[p.id][0]):
             stats["no parcel match"] += 1
@@ -1159,7 +1210,13 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
 
             fit = register(outline, parcels[pid])
             placed = "overlap"
-            if built is not None and drawing == SEGMENT_PINK and (fit is None or fit.iou < MIN_IOU):
+            if drawing == SEGMENT_GREY:
+                # A grey reading is the washed rooms alone: the stairs and
+                # passages left white are not in it, so fitting it by areas
+                # blows it up to fill the parcel (rue du Cloître-Notre-Dame n°8
+                # fitted at 1:260 so). It is fitted at the sheet's own scale only.
+                fit = None
+            if built is not None and drawing != SEGMENT_INK and (fit is None or fit.iou < MIN_IOU):
                 # Perhaps an open yard left out of the drawing: try it at the sheet's own scale.
                 yard = at_own_scale()
                 if yard:
@@ -1266,6 +1323,17 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
                     counts = retry
                     counts["thin lines"] += 1
                     feature["properties"]["thin_lines"] = True
+        if feature is None:
+            # Some sheets wash their rooms in grey, not pink: read the grey
+            # wash. Tried last, so that no sheet the other readings trace
+            # changes.
+            again = segment(img, grey=True)
+            if again is not None:
+                retry = Counter()
+                feature = try_reading(again, retry)
+                if feature is not None:
+                    counts = retry
+                    counts["grey wash"] += 1
         for k, v in counts.items():
             stats[k] += v
         if feature is not None:
