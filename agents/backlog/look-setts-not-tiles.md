@@ -1,7 +1,8 @@
 ---
 stream: look
 priority: 1
-status: open
+status: done
+done: 2026-11-30, PR #62 — judges prefer the change on all 11 changed target shots (33 of 33 votes), ground 1.0 → 2.0–3.0; ground shader +133 instruction slots, left to the owner
 added: 2026-11-30
 needs: []
 ---
