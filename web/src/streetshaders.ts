@@ -52,20 +52,32 @@ bool alive() {
  * The years are approximations; see HISTORY in rpr/sources/streets.py.
  */
 export const roadSurface = /* glsl */ `
-vec3 settsAt(vec2 p, vec2 size, vec3 c0, vec3 c1, vec3 granite, float graniteShare, vec2 aa, float detail) {
+// old = 1 for the worn setts of the old streets (before 1900): each course shifted by its
+// own amount, each stone its own size, place and tilt, rounded, in wide muddy joints, as in
+// the photographs of the 1850s. old = 0 gives the even, regular setts of later years.
+vec3 settsAt(vec2 p, vec2 size, vec3 c0, vec3 c1, vec3 granite, float graniteShare, vec2 aa, float detail, float old) {
   float row = floor(p.y / size.y);
-  vec2 q = vec2(p.x / size.x + row * 0.5, p.y / size.y);
+  vec2 q = vec2(p.x / size.x + mix(row * 0.5, hash(vec2(row, 5.3)) * 3.0, old), p.y / size.y);
   vec2 cell = floor(q);
   vec2 f = fract(q);
   float h = hash(cell);
-  vec3 stone = mix(c0, c1, h);
+  vec3 stone = mix(c0, c1, h) * (1.0 + old * (0.4 * hash(cell + 4.4) - 0.2));
   stone = mix(stone, granite * (0.9 + 0.2 * hash(cell + 7.0)), step(1.0 - graniteShare, hash(cell + 3.1)));
-  // Worn, rounded tops: a little lighter in the middle of each stone.
-  vec2 g = f - 0.5;
-  stone *= 1.04 - 0.35 * dot(g, g);
+  // Worn, rounded tops: a little lighter in the middle of each stone; old stones tilt.
+  vec2 j = vec2(hash(cell + 1.7), hash(cell + 9.2)) - 0.5;
+  vec2 g = f - 0.5 - j * (0.12 * old);
+  stone *= 1.04 - 0.35 * dot(g, g) + old * 1.4 * dot(g, j);
   float joint = 1.0 - rect(f, vec2(0.08), vec2(0.92), aa / size * 1.5);
-  vec3 col = mix(stone, vec3(0.28, 0.26, 0.23), joint * 0.8);
-  return mix(mix(c0, c1, 0.5) * 0.96, col, detail);
+  // Old: a rounded box of its own size in the cell (cell units).
+  vec2 e = abs(g) - (0.15 + 0.07 * h);
+  float d = length(max(e, 0.0)) + min(max(e.x, e.y), 0.0) - 0.19;
+  float a = max(aa.x / size.x, aa.y / size.y) * 1.5;
+  joint = mix(joint, smoothstep(-a, a, d), old);
+  vec3 mud = mix(vec3(0.28, 0.26, 0.23), vec3(0.12, 0.11, 0.095), old);
+  vec3 col = mix(stone, mud, joint * mix(0.8, 0.95, old));
+  // Far off, the dark joints still darken the ground.
+  vec3 far = mix(mix(c0, c1, 0.5) * 0.96, mix(mix(c0, c1, 0.5), mud, 0.35), old);
+  return mix(far, col, detail);
 }
 vec3 macadamAt(vec2 p, float detail) {
   vec3 col = vec3(0.56, 0.52, 0.45);
@@ -89,8 +101,11 @@ vec3 roadSurface(vec2 p, vec2 aa, float detail, float main) {
   bool macadam = !asphalt && main > 0.5 && u_year >= 1860.0;
   if (asphalt) return asphaltAt(p, detail);
   if (macadam) return macadamAt(p, detail);
-  float granite = u_year >= 1900.0 ? 0.35 : 0.0;
-  return settsAt(p, vec2(0.24, 0.16), vec3(0.58, 0.54, 0.47), vec3(0.47, 0.45, 0.41), vec3(0.47, 0.48, 0.50), granite, aa, detail);
+  float old = 1.0 - step(1900.0, u_year);
+  // Old setts: bigger, nearly square, darker than the walls. Granite mixes in from 1900.
+  return settsAt(p, mix(vec2(0.24, 0.16), vec2(0.20, 0.18), old),
+    mix(vec3(0.58, 0.54, 0.47), vec3(0.44, 0.41, 0.36), old), mix(vec3(0.47, 0.45, 0.41), vec3(0.33, 0.31, 0.28), old),
+    vec3(0.47, 0.48, 0.50), 0.35 * (1.0 - old), aa, detail, old);
 }
 `
 
@@ -203,25 +218,26 @@ void main() {
     float w = v_d.z * 0.38;
     vec2 a2 = fwidth(vec2(v_d.y, w)) * 0.8 + 1e-4;
     bool old = u_year < 1900.0;
-    vec3 c0 = old ? vec3(0.52, 0.49, 0.43) : vec3(0.50, 0.50, 0.51);
-    vec3 c1 = old ? vec3(0.43, 0.41, 0.37) : vec3(0.41, 0.42, 0.43);
+    vec3 c0 = old ? vec3(0.42, 0.39, 0.34) : vec3(0.50, 0.50, 0.51);
+    vec3 c1 = old ? vec3(0.32, 0.30, 0.27) : vec3(0.41, 0.42, 0.43);
     col = mix((c0 + c1) * 0.5, stripSetts(v_d.y, w, 1.0, c0, c1, a2), detail);
     float wet = 1.0 - smoothstep(0.05, 0.2, w);
     col *= 1.0 - 0.3 * wet;
     col += vec3(0.5, 0.55, 0.6) * wet * 0.25 * pow(1.0 - max(view.z, 0.0), 3.0);
     alpha = smoothstep(1.0, 0.85, v_d.z);
   } else if (part < 11.5) {
-    // Central gutter of the old streets: a shallow stone channel with a trickle in it.
+    // Central gutter of the old streets: the street dishes down to a dark, wet trough
+    // that shines a little with the sky. Darker toward the middle, with no hard edge.
     float v = v_d.z;
     float w = (v + 1.0) * 0.45;
     vec2 a2 = fwidth(vec2(v_d.y, w)) * 0.8 + 1e-4;
-    col = mix(vec3(0.46, 0.44, 0.40), stripSetts(v_d.y, w, 2.0, vec3(0.52, 0.49, 0.43), vec3(0.40, 0.38, 0.34), a2), detail);
-    col *= 0.88 + 0.12 * v; // one slope toward the sun, the other away
-    col *= 0.8 + 0.2 * smoothstep(0.0, 0.6, abs(v));
-    float wet = 1.0 - smoothstep(0.08, 0.3, abs(v + 0.1 * sin(v_d.y * 0.7)));
-    col = mix(col, vec3(0.20, 0.21, 0.19), wet * 0.6);
-    col += vec3(0.55, 0.6, 0.62) * wet * 0.35 * pow(1.0 - max(view.z, 0.0), 3.0);
-    alpha = 1.0 - smoothstep(0.75, 1.0, abs(v));
+    col = mix(vec3(0.36, 0.34, 0.30), stripSetts(v_d.y, w, 2.0, vec3(0.42, 0.39, 0.34), vec3(0.31, 0.29, 0.26), a2), detail);
+    col *= 0.92 + 0.08 * v; // one slope toward the sun, the other away
+    col *= 0.6 + 0.4 * smoothstep(0.0, 1.0, abs(v));
+    float wet = 1.0 - smoothstep(0.15, 0.6, abs(v + 0.15 * sin(v_d.y * 0.7)));
+    col = mix(col, vec3(0.12, 0.12, 0.11), wet * 0.7);
+    col += vec3(0.55, 0.6, 0.62) * wet * 0.2 * pow(1.0 - max(view.z, 0.0), 4.0);
+    alpha = 1.0 - smoothstep(0.35, 1.0, abs(v)); // melts into the roadway: no edge lines
   } else if (part < 12.5) {
     // Pedestrian crossing: studs on its two sides until 1963, white bars after.
     float u = v_d.y, v = v_d.z, width = v_d.w;
