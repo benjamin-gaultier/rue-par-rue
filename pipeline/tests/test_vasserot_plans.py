@@ -314,6 +314,57 @@ def test_fit_inside_places_a_drawing_that_leaves_its_yard_out():
     assert placed.symmetric_difference(_ground(house, 37)).area / placed.area < 0.1
 
 
+def test_front_off_measures_the_way_a_drawings_bottom_faces():
+    from shapely.geometry import Point
+
+    centre = Point(0, 0)
+    # Unturned, the bottom of the sheet faces south.
+    assert vp.front_off(0, centre, Point(0, -10)) == 0
+    assert vp.front_off(0, centre, Point(0, 10)) == 180
+    # Turned 90° anticlockwise, the bottom faces east.
+    assert abs(vp.front_off(90, centre, Point(10, 0))) < 1e-9
+    assert abs(vp.front_off(90, centre, Point(0, -10)) - 90) < 1e-9
+    # A point at the centre says nothing.
+    assert vp.front_off(0, centre, Point(0.5, 0)) is None
+
+
+def test_fit_inside_takes_the_way_round_from_the_address_point():
+    pytest.importorskip("cv2")  # [vision] extra; CI installs only [dev,geo]
+    from shapely.geometry import Point
+
+    # The L-shaped house of the test above, its yard left out; the atlas marks the whole parcel built.
+    house = Polygon([(0, 0), (300, 0), (300, 280), (120, 280), (120, 400), (0, 400)])
+    yard = Polygon([(120, 280), (300, 280), (300, 400), (120, 400)])
+    parcel = _ground(house.union(yard), 37)
+    atlas = parcel.buffer(-0.01)
+    assert vp.fit_inside(house, parcel, 0.05, atlas_built=atlas) is None
+    # The street runs along the bottom of the sheet: the address point stands there.
+    street = _ground(Point(150, 420), 37)
+    fit = vp.fit_inside(house, parcel, 0.05, atlas_built=atlas, front_at=street)
+    assert fit is not None and fit.ways == 2 and fit.way_by == "address"
+    placed = vp.place(vp.to_math(house), fit)
+    assert placed.symmetric_difference(_ground(house, 37)).area / placed.area < 0.1
+    # A point at the back turns it half round, yard onto the street.
+    back = vp.fit_inside(house, parcel, 0.05, atlas_built=atlas, front_at=_ground(Point(150, -20), 37))
+    assert back is not None and abs((back.angle - fit.angle) % 360 - 180) < 10
+    # A point on the side faces neither way.
+    assert vp.fit_inside(house, parcel, 0.05, atlas_built=atlas, front_at=_ground(Point(-20, 200), 37)) is None
+
+
+def test_best_shift_brings_a_narrow_drawing_to_the_front():
+    pytest.importorskip("cv2")  # [vision] extra; CI installs only [dev,geo]
+    from shapely.geometry import Point
+
+    # A house 10 m by 6 m in a parcel 10 m by 9 m: it fits anywhere along the depth.
+    plot = Polygon([(0, 0), (10, 0), (10, 9), (0, 9)])
+    house = Polygon([(0, 0), (10, 0), (10, 6), (0, 6)])
+    img = vp.rasterize(plot, 0, 9, 101, 91, 0.1)
+    _, _, dy = vp.best_shift(house, img, 0, 9, 0.1, toward=Point(5, 9.5))
+    assert abs(dy - 3) < 0.15  # against the street at the top
+    _, _, dy = vp.best_shift(house, img, 0, 9, 0.1, toward=Point(5, -0.5))
+    assert abs(dy) < 0.15
+
+
 def test_fit_inside_refuses_a_drawing_that_does_not_fill_its_parcel():
     pytest.importorskip("cv2")  # [vision] extra; CI installs only [dev,geo]
     # A small square house in a parcel three times its size: it could sit anywhere.

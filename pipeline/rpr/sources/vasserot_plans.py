@@ -140,6 +140,17 @@ INSIDE_TIE = 0.95
 INSIDE_ATLAS_MARGIN = 0.05
 INSIDE_ATLAS_OPEN = 0.1
 ALONG_WITHIN_M = 0.75
+# When the block atlas cannot tell which way round a drawing goes, its address
+# point can: the house fronts the street its point stands on, and the sheets
+# draw the street front at the bottom of the paper. A way is chosen when the
+# drawing's bottom faces the point within FRONT_WITHIN degrees and every other
+# way is off by more than FRONT_OTHERS. A point under FRONT_MIN_M from the
+# drawing's centre says nothing.
+FRONT_WITHIN = 45.0
+FRONT_OTHERS = 90.0
+FRONT_MIN_M = 1.0
+# Slides within 1% of the drawing's area of the best count as tied (`best_shift`).
+SLIDE_TIE = 0.01
 
 
 # ----------------------------------------------------------- addresses
@@ -798,7 +809,9 @@ class Fit:
     along: float | None = None
     """For a fit placed by `fit_inside`: the share of the parcel's sides the drawing's walls run along."""
     ways: int = 1
-    """For a fit placed by `fit_inside`: how many ways round it fitted as well (the block atlas chose)."""
+    """For a fit placed by `fit_inside`: how many ways round it fitted as well."""
+    way_by: str | None = None
+    """When `ways` > 1, what chose the way round: "atlas" or "address"."""
 
 
 def to_math(geom):
@@ -955,10 +968,15 @@ def rasterize(geom, x0: float, y1: float, w: int, h: int, res: float):
     return img.astype(np.float32)
 
 
-def best_shift(g, parcel_img, x0: float, y1: float, res: float) -> tuple[float, float, float]:
+def best_shift(g, parcel_img, x0: float, y1: float, res: float, toward=None) -> tuple[float, float, float]:
     """Slide a placed shape over the parcel's raster to where most of it falls
     inside: (cells inside, dx, dy). Every offset is tried at once, as a
-    correlation of the two rasters."""
+    correlation of the two rasters.
+
+    A drawing narrower than its parcel falls as far inside at several offsets.
+    Given `toward` (a point, metres), the offset among those within SLIDE_TIE
+    of the best that brings the shape's centre nearest to it is taken: the
+    house's front onto its street. Otherwise the first best."""
     import math
 
     import cv2
@@ -970,11 +988,76 @@ def best_shift(g, parcel_img, x0: float, y1: float, res: float) -> tuple[float, 
     H, W = parcel_img.shape
     pad = np.zeros((H + 2 * th, W + 2 * tw), np.float32)
     pad[th : th + H, tw : tw + W] = parcel_img
-    _, inside, _, (cx, cy) = cv2.minMaxLoc(cv2.matchTemplate(pad, t, cv2.TM_CCORR))
+    scores = cv2.matchTemplate(pad, t, cv2.TM_CCORR)
+    _, inside, _, (cx, cy) = cv2.minMaxLoc(scores)
+    if toward is not None:
+        cys, cxs = np.nonzero(scores >= inside - SLIDE_TIE * t.sum())
+        c = g.centroid
+        dxs, dys = x0 + (cxs - tw) * res - minx, y1 - (cys - th) * res - maxy
+        i = int(np.argmin((c.x + dxs - toward.x) ** 2 + (c.y + dys - toward.y) ** 2))
+        return float(scores[cys[i], cxs[i]]), float(dxs[i]), float(dys[i])
     return inside, x0 + (cx - tw) * res - minx, y1 - (cy - th) * res - maxy
 
 
-def fit_inside(outline_px, parcel_m, m_per_px: float | None, built_px=None, atlas_built=None) -> Fit | None:
+def way_by_atlas(rivals, outline_px, built_px, m_per_px: float, parcel_m, atlas_built):
+    """Of the ways round that fit as well, the one whose built part overlaps the
+    block atlas's built part of the parcel most, if by INSIDE_ATLAS_MARGIN; None
+    when the atlas leaves under INSIDE_ATLAS_OPEN of the parcel open (it cannot
+    say where the yard is) or no way wins by the margin."""
+    from shapely.affinity import rotate, scale, translate
+
+    if atlas_built is None or atlas_built.is_empty or atlas_built.area > (1 - INSIDE_ATLAS_OPEN) * parcel_m.area:
+        return None
+    drawn = to_math(built_px if built_px is not None and not built_px.is_empty else outline_px)
+
+    def agreement(w):
+        _, k, angle, dx, dy = w
+        g = translate(rotate(scale(drawn, xfact=m_per_px * k, yfact=m_per_px * k, origin=(0, 0)), angle, origin=(0, 0)), dx, dy)
+        union = g.union(atlas_built).area
+        return g.intersection(atlas_built).area / union if union else 0.0
+
+    rated = sorted(((agreement(w), w) for w in rivals), key=lambda r: -r[0])
+    return rated[0][1] if rated[0][0] - rated[1][0] >= INSIDE_ATLAS_MARGIN else None
+
+
+def front_off(angle: float, centre, point) -> float | None:
+    """Degrees between the way a placed drawing's bottom faces (the bottom of the
+    sheet, turned by `angle`) and the way from its `centre` to `point`. None
+    when the point is under FRONT_MIN_M from the centre."""
+    import math
+
+    vx, vy = point.x - centre.x, point.y - centre.y
+    if math.hypot(vx, vy) < FRONT_MIN_M:
+        return None
+    a = math.radians(angle)
+    # Down the sheet is (0, -1) once `to_math` flips it; turned by `angle`.
+    d = math.degrees(math.atan2(vy, vx) - math.atan2(-math.cos(a), math.sin(a))) % 360
+    return min(d, 360 - d)
+
+
+def way_by_address(rivals, base, m_per_px: float, front_at):
+    """Of the ways round that fit as well, the one whose bottom faces the
+    house's address point (`front_at`, metres): within FRONT_WITHIN degrees,
+    every other way off by more than FRONT_OTHERS. None otherwise."""
+    from shapely.affinity import rotate, scale, translate
+
+    if front_at is None or front_at.is_empty:
+        return None
+    offs = []
+    for w in rivals:
+        _, k, angle, dx, dy = w
+        g = translate(rotate(scale(base, xfact=m_per_px * k, yfact=m_per_px * k, origin=(0, 0)), angle, origin=(0, 0)), dx, dy)
+        off = front_off(angle, g.centroid, front_at)
+        if off is None:
+            return None
+        offs.append((off, w))
+    offs.sort(key=lambda o: o[0])
+    if offs[0][0] <= FRONT_WITHIN and all(o > FRONT_OTHERS for o, _ in offs[1:]):
+        return offs[0][1]
+    return None
+
+
+def fit_inside(outline_px, parcel_m, m_per_px: float | None, built_px=None, atlas_built=None, front_at=None) -> Fit | None:
     """Fit a drawing that leaves part of its parcel out (an open yard) at the sheet's own scale.
 
     Each size in INSIDE_SCALES and each angle (every 3°, then every half
@@ -987,7 +1070,9 @@ def fit_inside(outline_px, parcel_m, m_per_px: float | None, built_px=None, atla
     the parcel (`atlas_built`, metres) chooses: the way whose built part
     (`built_px`, else the outline) overlaps it most, if by INSIDE_ATLAS_MARGIN,
     and only when the atlas leaves at least INSIDE_ATLAS_OPEN of the parcel
-    open. Otherwise there is no telling, and None is returned.
+    open. Failing that, the house's address point (`front_at`, metres) chooses
+    (`way_by_address`): the sheets draw the street front at the bottom. When
+    neither can tell, None is returned.
 
     Returns the fit with its `inside`, `covered`, `along`, `turn` and `ways`,
     or None when there is no scale to fit at, the best size is at either end
@@ -1028,22 +1113,19 @@ def fit_inside(outline_px, parcel_m, m_per_px: float | None, built_px=None, atla
     if ways[0][0] <= 0:
         return None
     rivals = [w for w in ways if w[0] >= INSIDE_TIE * ways[0][0]]
-    chosen = ways[0]
+    chosen, way_by = ways[0], None
     if len(rivals) > 1:
-        if atlas_built is None or atlas_built.is_empty or atlas_built.area > (1 - INSIDE_ATLAS_OPEN) * parcel_m.area:
-            return None  # an atlas that leaves no yard open cannot say where the yard is
-        drawn = to_math(built_px if built_px is not None and not built_px.is_empty else outline_px)
-
-        def agreement(w):
-            _, k, angle, dx, dy = w
-            g = translate(rotate(scale(drawn, xfact=m_per_px * k, yfact=m_per_px * k, origin=(0, 0)), angle, origin=(0, 0)), dx, dy)
-            union = g.union(atlas_built).area
-            return g.intersection(atlas_built).area / union if union else 0.0
-
-        rated = sorted(((agreement(w), w) for w in rivals), key=lambda r: -r[0])
-        if rated[0][0] - rated[1][0] < INSIDE_ATLAS_MARGIN:
+        chosen, way_by = way_by_atlas(rivals, outline_px, built_px, m_per_px, parcel_m, atlas_built), "atlas"
+        if chosen is None:
+            chosen, way_by = way_by_address(rivals, base, m_per_px, front_at), "address"
+            if chosen is not None:
+                # The address told the way round: bring the front onto the street too.
+                score, k, angle, _, _ = chosen
+                g = rotate(scale(base, xfact=m_per_px * k, yfact=m_per_px * k, origin=(0, 0)), angle, origin=(0, 0))
+                _, dx, dy = best_shift(g, pimg, x0, y1, res, toward=front_at)
+                chosen = (score, k, angle, dx, dy)
+        if chosen is None:
             return None
-        chosen = rated[0][1]
     _, k, angle, dx, dy = chosen
     if k in (INSIDE_SCALES[0], INSIDE_SCALES[-1]):
         return None
@@ -1062,6 +1144,7 @@ def fit_inside(outline_px, parcel_m, m_per_px: float | None, built_px=None, atla
         covered=round(inter / parcel_m.area, 3),
         along=round(sides_.intersection(g.boundary.buffer(ALONG_WITHIN_M)).length / sides_.length, 3),
         ways=len(rivals),
+        way_by=way_by,
     )
 
 
@@ -1078,9 +1161,9 @@ def inside_holds(fit: Fit | None) -> bool:
     )
 
 
-def fit_at_own_scale(outline_px, parcel_m, m_per_px: float | None, built_px=None, atlas_built=None) -> Fit | None:
+def fit_at_own_scale(outline_px, parcel_m, m_per_px: float | None, built_px=None, atlas_built=None, front_at=None) -> Fit | None:
     """`fit_inside`, kept only when it `inside_holds`."""
-    fit = fit_inside(outline_px, parcel_m, m_per_px, built_px, atlas_built)
+    fit = fit_inside(outline_px, parcel_m, m_per_px, built_px, atlas_built, front_at)
     return fit if inside_holds(fit) else None
 
 
@@ -1106,12 +1189,16 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
     afields = [f[0] for f in addr.fields[1:]]
     address_index: dict[str, str] = {}
     unnamed: list[tuple[str, str, float, float]] = []
+    # Each parcel's address points (street, Lambert 93 metres), to tell which
+    # way round a drawing goes when the block atlas cannot (`way_by_address`).
+    parcel_points: dict[str, list[tuple[str, tuple[float, float]]]] = {}
     for sr in addr.iterShapeRecords():
         d = dict(zip(afields, sr.record))
         if d.get("QUARTIER") not in alpage_q:
             continue
+        x, y = sr.shape.points[0]
+        parcel_points.setdefault(str(d["ID_PARC"]), []).append((norm(str(d.get("NOM_ENTIER") or "")), to_l93(x, y)))
         if not str(d.get("NOM_ENTIER") or "").strip():
-            x, y = sr.shape.points[0]
             unnamed.append((str(d["NUM_VOIES"]), str(d["ID_PARC"]), x, y))
             continue
         address_index[address_key(str(d["NOM_ENTIER"]), str(d["NUM_VOIES"]))] = str(d["ID_PARC"])
@@ -1119,6 +1206,7 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
 
     # Each sheet -> its parcels, and how they were found.
     matches: dict[str, tuple[list[str], str]] = {}
+    matched_street: dict[str, str] = {}
     later = concordance(plans + unplaced, named_streets)
     for p in plans:
         street, how = resolve_street(p.street, named_streets)
@@ -1139,16 +1227,17 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
                 other_street, _ = resolve_street(other, named_streets)
                 pids = match_parcels(other_street, list(numbers), address_index) if other_street else None
                 if pids:
-                    how = MATCH_SECOND
+                    how, street = MATCH_SECOND, other_street
                     break
         if not pids:
             # A sheet drawn under a later address: the notes on the old
             # street's sheets give the house's 1836 address.
             pids = concordance_match(p, later, address_index, named_streets)
             if pids:
-                how = MATCH_LATER
+                how, street = MATCH_LATER, None
         if pids:
             matches[p.id] = (pids, how)
+            matched_street[p.id] = street or ""
 
     # Parcel polygons by id (Lambert 93 metres).
     parc = shapefile.Reader(str(download_layer("qr091wq2775", PARCEL_STEM, log)), encoding="latin-1")
@@ -1175,6 +1264,16 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
         near = [atlas[i] for i in atlas_tree.query(parcel)]
         return unary_union(near).intersection(parcel) if near else None
 
+    def front_point(plan_id: str):
+        """Where the house's front is: the middle of its parcels' address points
+        on the street the sheet was matched by, else of all their points."""
+        from shapely.geometry import MultiPoint
+
+        points = [pt for pid in matches[plan_id][0] for pt in parcel_points.get(pid, [])]
+        on_street = [xy for street, xy in points if street and street == matched_street[plan_id]]
+        chosen = on_street or [xy for _, xy in points]
+        return MultiPoint(chosen).centroid if chosen else None
+
     out_dir = CACHE / "plans"
     out_dir.mkdir(parents=True, exist_ok=True)
     features, stats = [], {"no parcel match": 0, "no drawing found": 0, "poor fit": 0, "traced": 0, "image missing": 0, "wrong scale": 0, "turned": 0, "turned back": 0, "ink read in part": 0, "open yard": 0, "own scale": 0, "scan of another house": 0, "thin lines": 0, "grey wash": 0}
@@ -1197,6 +1296,12 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
                 stats["image missing"] += 1
                 continue
 
+        def front_of(fit: Fit, outline) -> float | None:
+            """Degrees between the way the fitted drawing's bottom faces and its address point."""
+            pt = front_point(p.id)
+            off = front_off(fit.angle, place(to_math(outline), fit).centroid, pt) if pt is not None else None
+            return round(off) if off is not None else None
+
         def try_reading(seg, counts: Counter) -> dict | None:
             """Fit one reading of the sheet; the footprint as a feature, or None."""
             prop_mask, built_mask, _, walls_only, drawing = seg
@@ -1205,7 +1310,12 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
 
             def at_own_scale() -> Fit | None:
                 return fit_at_own_scale(
-                    outline, parcels[pid], sheet_m_per_px(p.long_cm, p.scale, max(prop_mask.shape[:2])), built, atlas_part(parcels[pid])
+                    outline,
+                    parcels[pid],
+                    sheet_m_per_px(p.long_cm, p.scale, max(prop_mask.shape[:2])),
+                    built,
+                    atlas_part(parcels[pid]),
+                    front_point(p.id),
                 )
 
             fit = register(outline, parcels[pid])
@@ -1298,6 +1408,8 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
                         "covered": fit.covered,
                         "along": fit.along,
                         "ways": fit.ways if placed != "overlap" else None,
+                        "way_by": fit.way_by,
+                        "front_off": front_of(fit, outline),
                         "built_share": round(footprint.area / parcels[pid].area, 2),
                     },
                     "geometry": mapping(transform(l93_to_wgs, footprint)),

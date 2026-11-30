@@ -14,3 +14,5 @@ Done when: the cause is known (segmentation, scale or a real disagreement) and f
 Notes:
 - The parcel is already traced from rue de la Lanterne n°11 (plan 8102, IoU 0.75), so the model would not change; this is about the reader.
 - The wash is faint and the back of the drawing is in ink only: compare `segment()` on 8103 with its scan.
+
+Update 2026-11-30 (PR #66): read from its grey or mixed wash and fitted inside its parcel at its own scale, the sheet now fits PA7824 (covering 0.80, walls along 0.89 of its sides), turned to face its address point since the block atlas marks the whole parcel built. The model is unchanged: rue de la Lanterne n°11 (plan 8102), found by its 1836 address, still comes first on that parcel. What is left: why the pink-wash reading fails on these pale 1849 sheets.
