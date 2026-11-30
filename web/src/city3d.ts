@@ -181,13 +181,18 @@ export function specOf(p: CityProps, polys: Poly[]): BuildingSpec {
   return { polys, height: p.height, roof: roof.shape, roofMaterial: roof.material, style: styleOf(p), seed: seedOf(p.id ?? ''), life: lifeOf(p) }
 }
 
+/** A compass bearing as a unit vector in local metres (x east, y north). */
+export function axisOf(bearing: number): Pt {
+  const r = (bearing * Math.PI) / 180
+  return [Math.sin(r), Math.cos(r)]
+}
+
 /**
  * Where a church's west front stands: the line across its westernmost
  * points, perpendicular to the axis (a compass bearing, west to east).
  */
 export function westFront(polys: Poly[], bearing: number): { centre: Pt; axis: Pt; half: number } {
-  const r = (bearing * Math.PI) / 180
-  const axis: Pt = [Math.sin(r), Math.cos(r)]
+  const axis = axisOf(bearing)
   const across: Pt = [-axis[1], axis[0]]
   const pts = polys.flatMap((p) => p[0])
   const along = (p: Pt) => p[0] * axis[0] + p[1] * axis[1]
@@ -378,6 +383,8 @@ export class City3D implements CustomLayerInterface {
       const spec = specOf(f.properties, polys)
       if (cathedralIds.has(f.properties.id)) {
         spec.style = STYLE.cathedral
+        // The church's axis lets its roof follow the Latin cross of its outline.
+        if (cathedral?.axis_bearing !== undefined) spec.axis = axisOf(cathedral.axis_bearing)
         cathedralPolys.push(...polys)
       }
       this.specs.push(spec)

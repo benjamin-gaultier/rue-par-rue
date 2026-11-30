@@ -5,6 +5,7 @@ import {
   coexist,
   FACE,
   insetPoly,
+  latinCross,
   MeshData,
   normalisePoly,
   orientedBox,
@@ -110,6 +111,48 @@ describe('buildings', () => {
     const later = { ...b, life: [1900, 1e4, 0, 0] as [number, number, number, number] }
     const gone = { ...a, life: [-1e4, 1860, 0, 0] as [number, number, number, number] }
     expect(party(buildCity([gone, later]).facades)).toBe(0)
+  })
+
+  it('roofs a Latin-cross church: nave and transept ridges at one height, gables, a half-cone over the apse', () => {
+    // Nave and choir 12 m wide along x, a transept 12 m wide reaching 16 m each side, an apse of radius 6 m.
+    const apse: Ring = Array.from({ length: 9 }, (_, i) => {
+      const a = -Math.PI / 2 + (i * Math.PI) / 8
+      return [54 + 6 * Math.cos(a), 6 * Math.sin(a)] as [number, number]
+    })
+    const ring: Ring = [[0, -6], [20, -6], [20, -16], [32, -16], [32, -6], ...apse, [32, 6], [32, 16], [20, 16], [20, 6], [0, 6]]
+    const poly = normalisePoly([ring])!
+    const plan = latinCross(poly[0], [1, 0])!
+    expect(plan.w).toBeCloseTo(6)
+    expect(plan.t0).toBeCloseTo(0)
+    expect(plan.sc).toBeCloseTo(26)
+    expect(plan.v).toBeCloseTo(6)
+    expect(plan.sA).toBeCloseTo(54)
+    expect(latinCross(rect(0, 0, 40, 12), [1, 0])).toBeNull()
+
+    const walls = new MeshData()
+    const roofs = new MeshData()
+    addBuilding(spec([poly], { roof: 'gable', height: 40, style: STYLE.cathedral, roofMaterial: ROOF_MATERIAL.lead, axis: [1, 0] }), 0, walls, roofs)
+    // Half-width 6 m at 55°: an 8.57 m rise, eaves half of it below the median height.
+    const rise = 6 * Math.tan((55 * Math.PI) / 180)
+    const eave = 40 - rise / 2
+    expect(top(roofs)).toBeCloseTo(eave + rise)
+    // Every face slopes: the transept arms are roofed, not flat.
+    expect(new Set(roofs.b.filter((_, i) => i % 4 === 1))).toEqual(new Set([FACE.slope]))
+    // The roof covers the outline once.
+    let area = 0
+    for (let i = 0; i < roofs.index.length; i += 3) {
+      const [p, q, r] = [0, 1, 2].map((k) => roofs.index[i + k] * 3).map((v) => [roofs.position[v], roofs.position[v + 1]])
+      area += Math.abs((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])) / 2
+    }
+    expect(area).toBeCloseTo(signedArea(poly[0]), 1)
+    // Wall tops: the transept's end walls are gables reaching the ridge; the apse's walls stop at the eave.
+    const w = plain(walls)
+    const zs = (keep: (x: number, y: number) => boolean) => w.position.filter((_, i) => i % 3 === 2 && keep(w.position[i - 2], w.position[i - 1]))
+    expect(Math.max(...zs((_, y) => Math.abs(y) > 15.9))).toBeCloseTo(eave + rise)
+    expect(Math.max(...zs((x) => x > 54.01))).toBeCloseTo(eave)
+    // The half-cone's facets meet at the apse's centre, at the ridge.
+    const apex = roofs.position.findIndex((_, i) => i % 3 === 0 && Math.abs(roofs.position[i] - 54) < 1e-6 && Math.abs(roofs.position[i + 1]) < 1e-6)
+    expect(roofs.position[apex + 2]).toBeCloseTo(eave + rise)
   })
 
   it('knows which lives overlap', () => {
