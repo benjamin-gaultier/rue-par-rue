@@ -576,6 +576,33 @@ export class City3D implements CustomLayerInterface {
       }
       this.fail(`the "${name}" shader (${Math.round(source.length / 1000)} kB) did not compile on this device (${log.trim().slice(0, 300) || 'no log'})`)
     }
+    this.ready = this.precompile()
+  }
+
+  /**
+   * Resolves once the city's shaders are compiled. Until then the city is not
+   * drawn and the map shows the plain blocks.
+   */
+  ready: Promise<void> = Promise.resolve()
+  private compiling = false
+
+  /**
+   * Compile every shader of the city before its first frame, without blocking
+   * the page. Drawn straight away, the first frame would compile them all in one
+   * call: 12.7 s with Direct3D's FXC on Windows, with the page frozen. Browsers
+   * with KHR_parallel_shader_compile compile them on other threads instead.
+   */
+  private async precompile() {
+    if (!this.renderer || !this.pickables.length) return
+    this.compiling = true
+    try {
+      await this.renderer.compileAsync(this.scene, this.camera)
+    } catch (err) {
+      console.warn('Shaders not compiled ahead of the first frame:', err)
+    } finally {
+      this.compiling = false
+      this.map?.triggerRepaint()
+    }
   }
 
   /** The ordinary wall material, for walls whose own shader does not compile. */
@@ -676,7 +703,7 @@ export class City3D implements CustomLayerInterface {
   }
 
   render(_gl: WebGLRenderingContext | WebGL2RenderingContext, args: CustomRenderMethodInput) {
-    if (!this.visible || !this.renderer || !this.pickables.length) return
+    if (!this.visible || !this.renderer || !this.pickables.length || this.compiling) return
     const m = new THREE.Matrix4().fromArray(args.defaultProjectionData.mainMatrix as unknown as number[])
     const l = new THREE.Matrix4().makeTranslation(this.origin.x, this.origin.y, this.origin.z).scale(new THREE.Vector3(this.meter, -this.meter, this.meter))
     this.matrix.copy(m.multiply(l))
