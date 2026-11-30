@@ -334,6 +334,8 @@ export class City3D implements CustomLayerInterface {
   /** Frames of the detailed city drawn without error so far, for the smoke test (tools/smoke). */
   frames = 0
   private extras: THREE.Mesh[] = []
+  /** The ground before 1900 and from 1900, one of them shown (showGround). */
+  private grounds?: [THREE.Mesh, THREE.Mesh]
   private treeLod?: (camera: THREE.Vector3) => void
   private blockers: ((p: Pt, year: number) => boolean)[] = []
   private buildingCells?: Map<string, number[]>
@@ -473,7 +475,7 @@ export class City3D implements CustomLayerInterface {
     const [plainWalls, bridgeWalls, institutionWalls, landmarkWalls] = splitByFamily(walls)
     const meshes: [MeshData, ReturnType<typeof material>, boolean][] = [
       [water, material('water', S.groundVertex, S.waterFragment, 0), true],
-      [ground, material('ground', S.groundVertex, S.groundFragment, 1), true],
+      [ground, material('ground', S.groundVertex, S.groundBefore1900Fragment, 1), true],
       [lawns, material('lawns', S.gardenVertex, S.gardenFragment, 1), false],
       [plainWalls, material('walls', S.wallVertex, S.wallFragment, 2), true],
       [bridgeWalls, material('walls-bridges', S.wallVertex, S.wallFragment, 2, ['WALL_BRIDGES']), true],
@@ -492,6 +494,18 @@ export class City3D implements CustomLayerInterface {
       this.scene.add(mesh)
       if (pickable) this.pickables.push({ mesh, owner: Int32Array.from(data.owner) })
       else this.extras.push(mesh)
+    }
+    // The ground from 1900: the same mesh with the later, smaller program, drawn
+    // instead of the old one in those years (setYear). Both compile up front.
+    const oldGround = this.pickables.find((p) => p.mesh.material === meshes[1][1].m)?.mesh
+    if (oldGround) {
+      const later = new THREE.Mesh(oldGround.geometry, material('ground', S.groundVertex, S.groundFrom1900Fragment, 1).m)
+      later.renderOrder = 1
+      later.frustumCulled = false
+      this.scene.add(later)
+      this.extras.push(later)
+      this.grounds = [oldGround, later]
+      this.showGround()
     }
     if (trees.length) {
       // Trees: instanced meshes (crowns, trunks, ground shadows), one draw call each. Crowns
@@ -634,9 +648,17 @@ export class City3D implements CustomLayerInterface {
 
   setYear(year: number) {
     this.uniforms.u_year.value = year
+    this.showGround()
     if (this.dresser) this.dresser.needsDepth = true // what hides what changes with the year
     this.updateDressing()
     this.map?.triggerRepaint()
+  }
+
+  private showGround() {
+    if (!this.grounds) return
+    const old = this.uniforms.u_year.value < S.GROUND_FROM_YEAR
+    this.grounds[0].visible = old
+    this.grounds[1].visible = !old
   }
 
   /** The period look (periodlook.ts): 0 off, 1 the scene dressed like the photographs of the time. */

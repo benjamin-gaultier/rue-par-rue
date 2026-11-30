@@ -178,7 +178,7 @@ Time, from `node tools/baseline/measure.mjs`. "Draw" is one frame drawn and fini
 - Draw times move by a millisecond or two from run to run. Frames were painted every 20 ms in every run, the refresh interval of this PC's screen: none was late. The detailed layer makes 33 or 34 draw calls.
 - No real phone has been measured yet.
 
-On Windows, Chrome compiles every shader with Direct3D's FXC compiler before the first 3D frame. `python -I tools/fxc/check.py` (on a Windows PC, see [tools/fxc/README.md](tools/fxc/README.md)) compiles all 29 fragment shaders the app draws the same way, on a 1 MB stack, and fails when one takes more than 5 seconds. On 2026-11-21 (AMD Ryzen 7 5700X, d3dcompiler_47 10.0.26100.9711) the first 19 took 8.6 s in all, with no stack overflow. The nine that dress the model from a photograph (2026-11-28) take 5.5 s together: the dressed variants of the house shaders cost 0.07–0.22 s more than the house shaders themselves (dress-facades, the slowest, 2.37 s). They are compiled in the background (`compileAsync`) when a dressed year is first shown, and the model keeps its own colours until they are ready. The period look's worn plaster (2026-11-29) adds about 0.2 s to facades and dress-facades (222 and 252 slots), and a few slots to details, ground and pavement; all 29 take 14.2 to 14.4 s, against 13.8 s before. The shopkeepers' names on the 1836 fascias (2026-11-30) add 169 slots to details and dress-details (1.31 → 1.40 s and 1.45 → 1.50 s in one run each), and their atlas holds 7.9 MB of GPU memory (10.6 MB with its mipmaps). The west front's stone (2026-11-29) adds 45 to 64 instruction slots to the dressed house shaders (dress-facades 3,257): compiled one after the other on the same PC, in runs slower than those above, all 29 took 16.0 s before it and 16.2 to 16.5 s after:
+On Windows, Chrome compiles every shader with Direct3D's FXC compiler before the first 3D frame. `python -I tools/fxc/check.py` (on a Windows PC, see [tools/fxc/README.md](tools/fxc/README.md)) compiles all 30 fragment shaders the app draws the same way, on a 1 MB stack, and fails when one takes more than 5 seconds. On 2026-11-21 (AMD Ryzen 7 5700X, d3dcompiler_47 10.0.26100.9711) the first 19 took 8.6 s in all, with no stack overflow. The nine that dress the model from a photograph (2026-11-28) take 5.5 s together: the dressed variants of the house shaders cost 0.07–0.22 s more than the house shaders themselves (dress-facades, the slowest, 2.37 s). They are compiled in the background (`compileAsync`) when a dressed year is first shown, and the model keeps its own colours until they are ready. The period look's worn plaster (2026-11-29) adds about 0.2 s to facades and dress-facades (222 and 252 slots), and a few slots to details, ground and pavement; all 29 take 14.2 to 14.4 s, against 13.8 s before. The shopkeepers' names on the 1836 fascias (2026-11-30) add 169 slots to details and dress-details (1.31 → 1.40 s and 1.45 → 1.50 s in one run each), and their atlas holds 7.9 MB of GPU memory (10.6 MB with its mipmaps). The west front's stone (2026-11-29) adds 45 to 64 instruction slots to the dressed house shaders (dress-facades 3,257): compiled one after the other on the same PC, in runs slower than those above, all 29 took 16.0 s before it and 16.2 to 16.5 s after:
 
 | Shader | HLSL kB | Compile s | Instruction slots |
 | --- | ---: | ---: | ---: |
@@ -190,7 +190,7 @@ On Windows, Chrome compiles every shader with Direct3D's FXC compiler before the
 | walls | 22 | 0.38 | 1,231 |
 | decal | 11 | 0.15 | 757 |
 | roofs | 18 | 0.15 | 703 |
-| the 12 others | 1–6 each | 0.38 in all | 6–417 each |
+| the 13 others | 1–7 each | 0.42 in all | 6–377 each |
 | dress-facades | 63 | 2.39 | 3,193 |
 | dress-details | 47 | 1.50 | 2,220 |
 | dress-bridge | 28 | 0.58 | 1,368 |
@@ -199,6 +199,8 @@ On Windows, Chrome compiles every shader with Direct3D's FXC compiler before the
 | the 4 other dress shaders | 5–10 each | 0.18 in all | 86–356 each |
 
 The wall shader with every family in one program, as it was before it was split, takes 4.72 s and 6,236 slots; the app no longer draws it.
+
+The ground has two programs since 2026-11-30, swapped when the year crosses 1900: `ground` (the worn, wet setts and macadam before 1900) has 377 slots and compiles in 0.10 s, `ground-1900` (later setts and asphalt) 321 slots and 0.06 s, against 550 slots and 0.14 s for the single program they replace. Both compile before the first frame.
 
 `npm run smoke` (in `web/`, after `npm run build`) opens the built site in headless Chrome, shows the island in 3D at 1836 and today, and prints the time from opening the page to the first frames of the detailed island. On 2026-11-22, on the same PC, from a loopback server with an empty browser cache: 13.5 to 14.5 s on the GPU through Direct3D (`--gl gpu`, three runs), most of it the shader compiles above, and 4.3 to 7.1 s with software WebGL, which does not use FXC.
 

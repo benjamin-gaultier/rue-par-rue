@@ -1,7 +1,8 @@
 ---
 stream: look
 priority: 2
-status: open
+status: done
+done: 2026-11-30, PR #67 — ground 550 → 377 slots before 1900 and 321 from 1900 (main's later-years figure 417), 0.14 → 0.10 / 0.06 s; no shot changed
 added: 2026-11-30
 needs: [look-setts-not-tiles]
 ---

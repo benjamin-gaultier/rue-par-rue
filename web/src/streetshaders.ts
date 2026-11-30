@@ -51,7 +51,7 @@ bool alive() {
  * - Asphalt everywhere from 1970, as the setts were tarred over after 1968.
  * The years are approximations; see HISTORY in rpr/sources/streets.py.
  */
-export const roadSurface = /* glsl */ `
+const settsAt = /* glsl */ `
 // old = 1 for the worn setts of the old streets (before 1900): each course shifted by its
 // own amount, each stone its own size, place and tilt, rounded, in wide muddy joints, as in
 // the photographs of the 1850s. old = 0 gives the even, regular setts of later years.
@@ -79,6 +79,8 @@ vec3 settsAt(vec2 p, vec2 size, vec3 c0, vec3 c1, vec3 granite, float graniteSha
   vec3 far = mix(mix(c0, c1, 0.5) * 0.96, mix(mix(c0, c1, 0.5), mud, 0.35), old);
   return mix(far, col, detail);
 }
+`
+const macadamAt = /* glsl */ `
 vec3 macadamAt(vec2 p, float detail) {
   vec3 col = vec3(0.56, 0.52, 0.45);
   float grit = noise(p * 23.0) * 0.6 + noise(p * 61.0) * 0.4;
@@ -86,6 +88,8 @@ vec3 macadamAt(vec2 p, float detail) {
   col *= 0.9 + 0.12 * noise(p * 0.35);
   return col;
 }
+`
+const asphaltAt = /* glsl */ `
 vec3 asphaltAt(vec2 p, float detail) {
   vec3 col = vec3(0.30, 0.30, 0.31);
   float grain = noise(p * 37.0) * 0.5 + noise(p * 97.0) * 0.5;
@@ -96,6 +100,11 @@ vec3 asphaltAt(vec2 p, float detail) {
   col *= 0.95 + 0.08 * noise(p * 0.6);
   return col;
 }
+`
+export const roadSurface = /* glsl */ `
+${settsAt}
+${macadamAt}
+${asphaltAt}
 vec3 roadSurface(vec2 p, vec2 aa, float detail, float main) {
   bool asphalt = u_year >= 1970.0 || (main > 0.5 && u_year >= 1900.0);
   bool macadam = !asphalt && main > 0.5 && u_year >= 1860.0;
@@ -106,6 +115,29 @@ vec3 roadSurface(vec2 p, vec2 aa, float detail, float main) {
   return settsAt(p, mix(vec2(0.24, 0.16), vec2(0.20, 0.18), old),
     mix(vec3(0.58, 0.54, 0.47), vec3(0.44, 0.41, 0.36), old), mix(vec3(0.47, 0.45, 0.41), vec3(0.33, 0.31, 0.28), old),
     vec3(0.47, 0.48, 0.50), 0.35 * (1.0 - old), aa, detail, old);
+}
+`
+
+/**
+ * The same roadway for one era only, a smaller program for the ground (cityshaders.ts):
+ * before 1900, macadam on main roads from 1860 and the old setts everywhere else;
+ * from 1900, asphalt on main roads (everywhere from 1970) and the later setts elsewhere.
+ * Each gives what roadSurface gives in its years.
+ */
+export const roadSurfaceBefore1900 = /* glsl */ `
+${settsAt}
+${macadamAt}
+vec3 roadSurface(vec2 p, vec2 aa, float detail, float main) {
+  if (main > 0.5 && u_year >= 1860.0) return macadamAt(p, detail);
+  return settsAt(p, vec2(0.20, 0.18), vec3(0.44, 0.41, 0.36), vec3(0.33, 0.31, 0.28), vec3(0.47, 0.48, 0.50), 0.0, aa, detail, 1.0);
+}
+`
+export const roadSurfaceFrom1900 = /* glsl */ `
+${settsAt}
+${asphaltAt}
+vec3 roadSurface(vec2 p, vec2 aa, float detail, float main) {
+  if (main > 0.5 || u_year >= 1970.0) return asphaltAt(p, detail);
+  return settsAt(p, vec2(0.24, 0.16), vec3(0.58, 0.54, 0.47), vec3(0.47, 0.45, 0.41), vec3(0.47, 0.48, 0.50), 0.35, aa, detail, 0.0);
 }
 `
 
