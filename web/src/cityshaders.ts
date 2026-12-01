@@ -29,6 +29,8 @@ uniform float u_frontHalf;
 uniform float u_period;
 // Window glass: mix(dark, sky, u_glass.x + u_glass.y * fresnel), set per year and look (periodlook.ts).
 uniform vec2 u_glass;
+// The light window frames' colour: white, or old paint gone grey in the period look before 1870.
+uniform vec3 u_frameLight;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 p) {
@@ -183,7 +185,7 @@ float louvres(float y, vec2 aa) {
 }
 
 vec3 frameColour(float h) {
-  return h < 0.55 ? vec3(0.90, 0.88, 0.82) : h < 0.75 ? vec3(0.62, 0.66, 0.60) : h < 0.9 ? vec3(0.45, 0.30, 0.22) : vec3(0.55, 0.58, 0.62);
+  return h < 0.55 ? u_frameLight : h < 0.75 ? vec3(0.62, 0.66, 0.60) : h < 0.9 ? vec3(0.45, 0.30, 0.22) : vec3(0.55, 0.58, 0.62);
 }
 
 vec3 shutterColour(float h) {

@@ -42,7 +42,7 @@ import { loadDirectories } from './directories'
 import { UNDATED_UNTIL, type ModelProps } from './model3d'
 import type { AreaFiles } from './areas'
 import { type Dressing, dressingFor, PhotoDressing } from './photoscene'
-import { glassReflection } from './periodlook'
+import { windowLook } from './periodlook'
 
 interface Greenery {
   gardens: { features: { geometry: Geometry; properties: { name: string; from: number; until?: number; dated: boolean; note: string } }[] }
@@ -246,8 +246,10 @@ export interface CityUniforms {
   u_fog: { value: THREE.Color }
   /** The period look (periodlook.ts): 0 off, 1 the scene worn and lit like the photographs of the time. */
   u_period: { value: number }
-  /** Window glass: base and fresnel gain of its sky reflection (glassReflection in periodlook.ts). */
+  /** Window glass: base and fresnel gain of its sky reflection (windowLook in periodlook.ts). */
   u_glass: { value: THREE.Vector2 }
+  /** The light window frames' colour (windowLook in periodlook.ts). */
+  u_frameLight: { value: THREE.Vector3 }
   u_front: { value: THREE.Vector4 }
   u_frontHalf: { value: number }
   /** Lettering for shop signs and house numbers (signs.ts), drawn on a canvas at load. */
@@ -326,7 +328,8 @@ export class City3D implements CustomLayerInterface {
     u_box: { value: new THREE.Vector4(-1e5, -1e5, 1e5, 1e5) },
     u_fog: { value: new THREE.Color(FOG) },
     u_period: { value: 0 },
-    u_glass: { value: new THREE.Vector2(...glassReflection(1836, 0)) },
+    u_glass: { value: new THREE.Vector2(...windowLook(1836, 0).glass) },
+    u_frameLight: { value: new THREE.Vector3(...windowLook(1836, 0).frame) },
     u_front: { value: new THREE.Vector4() },
     u_frontHalf: { value: 0 },
     u_signs: { value: signAtlas() },
@@ -652,15 +655,17 @@ export class City3D implements CustomLayerInterface {
 
   setYear(year: number) {
     this.uniforms.u_year.value = year
-    this.showGlass()
+    this.showWindows()
     this.showGround()
     if (this.dresser) this.dresser.needsDepth = true // what hides what changes with the year
     this.updateDressing()
     this.map?.triggerRepaint()
   }
 
-  private showGlass() {
-    this.uniforms.u_glass.value.set(...glassReflection(this.uniforms.u_year.value, this.uniforms.u_period.value))
+  private showWindows() {
+    const w = windowLook(this.uniforms.u_year.value, this.uniforms.u_period.value)
+    this.uniforms.u_glass.value.set(...w.glass)
+    this.uniforms.u_frameLight.value.set(...w.frame)
   }
 
   private showGround() {
@@ -675,7 +680,7 @@ export class City3D implements CustomLayerInterface {
     if (v === this.uniforms.u_period.value) return
     this.uniforms.u_period.value = v
     this.uniforms.u_fog.value.set(FOG).lerp(new THREE.Color(PERIOD_FOG), v)
-    this.showGlass()
+    this.showWindows()
     this.map?.triggerRepaint()
   }
 

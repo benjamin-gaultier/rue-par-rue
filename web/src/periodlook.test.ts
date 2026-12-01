@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canvasFilter, glassReflection, GLASS_OLD_UNTIL, periodLabel, periodLook, printFilter, printTables } from './periodlook'
+import { canvasFilter, OLD_WINDOWS_UNTIL, periodLabel, periodLook, printFilter, printTables, windowLook } from './periodlook'
 
 describe('periodLook', () => {
   it('follows the photographs of each period', () => {
@@ -90,18 +90,20 @@ describe('periodLook', () => {
   })
 })
 
-describe('glassReflection', () => {
-  it('keeps the model glass without the look, and from Atget on', () => {
-    expect(glassReflection(1836, 0)).toEqual([0.25, 0.5])
-    expect(glassReflection(1900, 0.8)).toEqual([0.25, 0.5])
-    expect(glassReflection(GLASS_OLD_UNTIL, 1)).toEqual([0.25, 0.5])
+describe('windowLook', () => {
+  it('keeps the model windows without the look, and from Atget on', () => {
+    const model = windowLook(1836, 0)
+    expect(model.glass).toEqual([0.25, 0.5])
+    expect(model.frame).toEqual([0.9, 0.88, 0.82])
+    expect(windowLook(1900, 0.8)).toEqual(model)
+    expect(windowLook(OLD_WINDOWS_UNTIL, 1)).toEqual(model)
   })
 
-  it('turns the panes of the old streets into dark holes', () => {
-    const [base, gain] = glassReflection(1836, 1)
-    expect(base).toBeLessThan(0)
-    expect(base + gain).toBeLessThan(0.25)
-    const half = glassReflection(1865, 0.5)
-    expect(half[0]).toBeCloseTo((0.25 + base) / 2)
+  it('turns the panes of the old streets into dark holes in greyed frames', () => {
+    const old = windowLook(1836, 1)
+    expect(old.glass[0]).toBeLessThan(0)
+    expect(old.glass[0] + old.glass[1]).toBeLessThan(0.25)
+    expect(Math.max(...old.frame)).toBeLessThan(0.75)
+    expect(windowLook(1865, 0.5).glass[0]).toBeCloseTo((0.25 + old.glass[0]) / 2)
   })
 })

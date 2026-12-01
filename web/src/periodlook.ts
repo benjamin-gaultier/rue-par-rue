@@ -130,21 +130,37 @@ export function periodLook(year: number): PeriodLook | null {
   return LOOKS.find((l) => year < l.until)?.look ?? null
 }
 
-/** Window glass of the model: grey panes that reflect a pale sky (base + fresnel gain, u_glass). */
+/** Windows of the model: grey panes that reflect a pale sky (base + fresnel gain), frames painted white. */
 const GLASS: [number, number] = [0.25, 0.5]
-/** In the streets of Marville's photographs the panes are black holes, a faint glint at a slant at most. */
+const FRAME: [number, number, number] = [0.9, 0.88, 0.82]
+/**
+ * Windows in the streets of Marville's photographs: black holes with a faint glint at a slant at
+ * most, in frames of old paint gone grey with soot, not a clean white.
+ */
 const GLASS_OLD: [number, number] = [-0.12, 0.3]
-/** The dark panes stop with Marville's photographs; Atget's and later streets keep the model's glass. */
-export const GLASS_OLD_UNTIL = 1870
+const FRAME_OLD: [number, number, number] = [0.58, 0.55, 0.48]
+/** The old windows stop with Marville's photographs; Atget's and later streets keep the model's. */
+export const OLD_WINDOWS_UNTIL = 1870
+
+export interface WindowLook {
+  /** How the glass reflects the sky: the shaders draw mix(dark, sky, base + gain * fresnel) (u_glass). */
+  glass: [number, number]
+  /** The light frame colour, the commonest of the frames (u_frameLight). */
+  frame: [number, number, number]
+}
+
+const lerp = (a: number, b: number, k: number) => a + (b - a) * k
 
 /**
- * How window glass reflects the sky for `year` with the scene dressed by `scene` (0 to 1):
- * the shaders draw mix(dark, sky, base + gain * fresnel). Worked out here, once per change,
- * so the shaders spend no instruction on it.
+ * The windows for `year` with the scene dressed by `scene` (0 to 1). Worked out here, once per
+ * change, and handed to the shaders as uniforms, so they spend no instruction on it.
  */
-export function glassReflection(year: number, scene: number): [number, number] {
-  const k = year < GLASS_OLD_UNTIL ? scene : 0
-  return [GLASS[0] + (GLASS_OLD[0] - GLASS[0]) * k, GLASS[1] + (GLASS_OLD[1] - GLASS[1]) * k]
+export function windowLook(year: number, scene: number): WindowLook {
+  const k = year < OLD_WINDOWS_UNTIL ? scene : 0
+  return {
+    glass: [lerp(GLASS[0], GLASS_OLD[0], k), lerp(GLASS[1], GLASS_OLD[1], k)],
+    frame: [lerp(FRAME[0], FRAME_OLD[0], k), lerp(FRAME[1], FRAME_OLD[1], k), lerp(FRAME[2], FRAME_OLD[2], k)]
+  }
 }
 
 /** The line the app shows while the look is on. */
