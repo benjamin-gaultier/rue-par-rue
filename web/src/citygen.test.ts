@@ -144,6 +144,9 @@ describe('buildings', () => {
     const broken = wallRuns(ring, [0, 1, 3, 4])
     expect(broken[0].run).toBeCloseTo(2 * L)
     expect(broken[2].head).toBe(2)
+    // A long wall in line with a short one keeps its own bays.
+    const mixed = wallRuns([[0, 0], [1, 0.1], [7, 0], [7, 10], [0, 10]], [0, 1, 2, 3])
+    expect(mixed[1]).toEqual({ u0: 0, run: Math.hypot(6, 0.1), head: 1 })
     // A front of long walls is left as it was.
     expect(wallRuns(rect(0, 0, 10, 10), [0, 1, 2, 3]).map((r) => r.run)).toEqual([10, 10, 10, 10])
   })

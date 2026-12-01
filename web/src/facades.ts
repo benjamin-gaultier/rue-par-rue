@@ -417,13 +417,16 @@ export function signInfo(trade: number, listed = -1): number {
 export function addShopfronts(m: MeshData, ctx: Ctx, a: Pt, b: Pt, style: number, sid: number, wall: number, layout: GroundLayout, ground: number, life: Life, names?: ShopNames, span?: [number, number]) {
   const { bw, bays: n, codes } = layout
   const isShop = (k: number) => k >= 0 && k < n && codes[k % codes.length] !== BAY.plain && codes[k % codes.length] !== BAY.door
-  // A wall that is one piece of a longer run (span: where it starts along the run, its length) gets the shops that fit on it.
+  // A wall that is one piece of a longer run (span: where it starts along the run, its length) gets the shops that
+  // mostly lie on it, cut back to its ends; the shader paints the rest of the shop on the next piece.
   const [from, len] = span ?? [0, Infinity]
   for (const [s, e] of shopRuns(codes, n)) {
     // Neighbouring shops share a front; elsewhere a pier of wall shows between them.
-    const u0 = s * bw + (isShop(s - 1) ? 0.01 : 0.18) - from
-    const u1 = (e + 1) * bw - (isShop(e + 1) ? 0.01 : 0.18) - from
-    if (u1 - u0 < 1.2 || u0 < -0.01 || u1 > len + 0.01) continue
+    const r0 = s * bw + (isShop(s - 1) ? 0.01 : 0.18) - from
+    const r1 = (e + 1) * bw - (isShop(e + 1) ? 0.01 : 0.18) - from
+    const u0 = Math.max(r0, 0)
+    const u1 = Math.min(r1, len)
+    if (u1 - u0 < 1.2 || (u1 - u0) * 2 < r1 - r0) continue
     const h = (salt: number) => ihash(sid, wall * 32 + s, salt)
     const trade = tradeOf(sid, wall, s)
     const named = takeShopName(names)

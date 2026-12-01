@@ -722,8 +722,8 @@ function roofFor(poly: Poly, spec: BuildingSpec, owner: number, roofs: MeshData,
 }
 
 /**
- * Facade walls of a ring that follow one line, joined into one wall when one
- * of them is shorter than `short` metres. Traced footprints cut a curved or
+ * Short facade walls of a ring (under `short` metres) that follow one line,
+ * joined into one wall; longer walls keep their own bays. Traced footprints cut a curved or
  * wavering street front into many short edges, and an edge too short for a
  * window bay was drawn blind; joined, the bays run on along the whole front.
  * Walls join, going round the ring, while every corner between them stays
@@ -753,14 +753,14 @@ export function wallRuns(ring: Ring, edges: number[], tol = 0.6, short = 2.5): {
   const start = edges.find((i) => !pos.has((i + n - 1) % n)) ?? edges.reduce((m, i) => (len(i) > len(m) ? i : m), edges[0])
   const seen = new Set<number>()
   for (let k = 0, i = start; k < n; k++, i = next(i)) {
-    if (!pos.has(i) || seen.has(i)) continue
+    if (!pos.has(i) || seen.has(i) || len(i) >= short) continue
     const members = [i]
     seen.add(i)
-    for (let j = next(i); pos.has(j) && !seen.has(j) && j !== start && straight(i, next(j)); j = next(j)) {
+    for (let j = next(i); pos.has(j) && !seen.has(j) && j !== start && len(j) < short && straight(i, next(j)); j = next(j)) {
       members.push(j)
       seen.add(j)
     }
-    if (members.length < 2 || Math.min(...members.map(len)) >= short) continue
+    if (members.length < 2) continue
     const run = members.reduce((t, i) => t + len(i), 0)
     let u = 0
     for (const i of members) {
