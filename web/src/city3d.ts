@@ -246,8 +246,11 @@ export interface CityUniforms {
   u_fog: { value: THREE.Color }
   /** The period look (periodlook.ts): 0 off, 1 the scene worn and lit like the photographs of the time. */
   u_period: { value: number }
-  /** Window glass: base and fresnel gain of its sky reflection (windowLook in periodlook.ts). */
-  u_glass: { value: THREE.Vector2 }
+  /** Window glass: base colour and fresnel gain of its sky reflection, and fanlight glass (windowLook in periodlook.ts). */
+  u_paneBase: { value: THREE.Vector3 }
+  u_paneGain: { value: THREE.Vector3 }
+  u_fanGlass: { value: number }
+  u_fanBack: { value: THREE.Vector3 }
   /** The light window frames' colour (windowLook in periodlook.ts). */
   u_frameLight: { value: THREE.Vector3 }
   u_front: { value: THREE.Vector4 }
@@ -328,7 +331,10 @@ export class City3D implements CustomLayerInterface {
     u_box: { value: new THREE.Vector4(-1e5, -1e5, 1e5, 1e5) },
     u_fog: { value: new THREE.Color(FOG) },
     u_period: { value: 0 },
-    u_glass: { value: new THREE.Vector2(...windowLook(1836, 0).glass) },
+    u_paneBase: { value: new THREE.Vector3(...windowLook(1836, 0).paneBase) },
+    u_paneGain: { value: new THREE.Vector3(...windowLook(1836, 0).paneGain) },
+    u_fanGlass: { value: windowLook(1836, 0).fan },
+    u_fanBack: { value: new THREE.Vector3(...windowLook(1836, 0).fanBack) },
     u_frameLight: { value: new THREE.Vector3(...windowLook(1836, 0).frame) },
     u_front: { value: new THREE.Vector4() },
     u_frontHalf: { value: 0 },
@@ -664,7 +670,10 @@ export class City3D implements CustomLayerInterface {
 
   private showWindows() {
     const w = windowLook(this.uniforms.u_year.value, this.uniforms.u_period.value)
-    this.uniforms.u_glass.value.set(...w.glass)
+    this.uniforms.u_paneBase.value.set(...w.paneBase)
+    this.uniforms.u_paneGain.value.set(...w.paneGain)
+    this.uniforms.u_fanGlass.value = w.fan
+    this.uniforms.u_fanBack.value.set(...w.fanBack)
     this.uniforms.u_frameLight.value.set(...w.frame)
   }
 

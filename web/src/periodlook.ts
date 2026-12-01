@@ -130,36 +130,58 @@ export function periodLook(year: number): PeriodLook | null {
   return LOOKS.find((l) => year < l.until)?.look ?? null
 }
 
-/** Windows of the model: grey panes that reflect a pale sky (base + fresnel gain), frames painted white. */
+/** Window glass: between a dark interior and the sky it reflects, t = base + gain * fresnel. */
+const DARK: [number, number, number] = [0.1, 0.12, 0.14]
+const SKY: [number, number, number] = [0.5, 0.58, 0.66]
+/** Windows of the model: grey panes that reflect a pale sky, frames painted white, fanlights 0.8 glass. */
 const GLASS: [number, number] = [0.25, 0.5]
 const FRAME: [number, number, number] = [0.9, 0.88, 0.82]
+const FAN = 0.8
+const FAN_BACK: [number, number, number] = [0.12, 0.13, 0.15]
 /**
- * Windows in the streets of Marville's photographs: black holes with a faint glint at a slant at
- * most, in frames of old paint gone grey with soot, not a clean white.
+ * Windows in the streets of Marville's photographs: dark panes with a faint glint at a slant, in
+ * frames of old paint gone grey with soot, not a clean white. The glazing bars still show against
+ * the glass. Over the doors, the iron grille of the fanlight shows against a flat grey, about as
+ * light as the model's glass, not against the dark glass, where it would vanish.
  */
-const GLASS_OLD: [number, number] = [-0.12, 0.3]
+const GLASS_OLD: [number, number] = [0.02, 0.3]
 const FRAME_OLD: [number, number, number] = [0.58, 0.55, 0.48]
+const FAN_OLD = 0
+const FAN_BACK_OLD: [number, number, number] = [0.24, 0.27, 0.3]
 /** The old windows stop with Marville's photographs; Atget's and later streets keep the model's. */
 export const OLD_WINDOWS_UNTIL = 1870
 
+type Vec3 = [number, number, number]
+
 export interface WindowLook {
-  /** How the glass reflects the sky: the shaders draw mix(dark, sky, base + gain * fresnel) (u_glass). */
-  glass: [number, number]
+  /** The glass: base + gain * fresnel (u_paneBase, u_paneGain). */
+  paneBase: Vec3
+  paneGain: Vec3
   /** The light frame colour, the commonest of the frames (u_frameLight). */
-  frame: [number, number, number]
+  frame: Vec3
+  /** How much of a fanlight's grille is glass (u_fanGlass), over what colour (u_fanBack). */
+  fan: number
+  fanBack: Vec3
 }
 
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k
+const lerp3 = (a: Vec3, b: Vec3, k: number): Vec3 => [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)]
 
 /**
  * The windows for `year` with the scene dressed by `scene` (0 to 1). Worked out here, once per
- * change, and handed to the shaders as uniforms, so they spend no instruction on it.
+ * change, and handed to the shaders as uniforms already folded, so they spend no instruction on it.
+ * Shop windows keep the model's glass: their goods should show.
  */
 export function windowLook(year: number, scene: number): WindowLook {
   const k = year < OLD_WINDOWS_UNTIL ? scene : 0
+  const base = lerp(GLASS[0], GLASS_OLD[0], k)
+  const gain = lerp(GLASS[1], GLASS_OLD[1], k)
   return {
-    glass: [lerp(GLASS[0], GLASS_OLD[0], k), lerp(GLASS[1], GLASS_OLD[1], k)],
-    frame: [lerp(FRAME[0], FRAME_OLD[0], k), lerp(FRAME[1], FRAME_OLD[1], k), lerp(FRAME[2], FRAME_OLD[2], k)]
+    paneBase: lerp3(DARK, SKY, base),
+    paneGain: [(SKY[0] - DARK[0]) * gain, (SKY[1] - DARK[1]) * gain, (SKY[2] - DARK[2]) * gain],
+    frame: lerp3(FRAME, FRAME_OLD, k),
+    fan: lerp(FAN, FAN_OLD, k),
+    fanBack: lerp3(FAN_BACK, FAN_BACK_OLD, k)
   }
 }
 

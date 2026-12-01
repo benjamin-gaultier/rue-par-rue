@@ -27,8 +27,12 @@ uniform vec4 u_front;
 uniform float u_frontHalf;
 // The period look (periodlook.ts): 0 off, 1 the scene worn and lit like the photographs of the time.
 uniform float u_period;
-// Window glass: mix(dark, sky, u_glass.x + u_glass.y * fresnel), set per year and look (periodlook.ts).
-uniform vec2 u_glass;
+// Window glass: u_paneBase + u_paneGain * fresnel, the sky reflected more at a slant, set per
+// year and look (windowLook in periodlook.ts). Fanlights show u_fanGlass of their glass over u_fanBack.
+uniform vec3 u_paneBase;
+uniform vec3 u_paneGain;
+uniform float u_fanGlass;
+uniform vec3 u_fanBack;
 // The light window frames' colour: white, or old paint gone grey in the period look before 1870.
 uniform vec3 u_frameLight;
 
@@ -494,7 +498,7 @@ void main() {
   // Glass: dark, reflecting the sky more at a slant (black holes in the period look before 1870).
   vec3 view = normalize(V);
   float fres = pow(1.0 - max(dot(N, view), 0.0), 2.0);
-  vec3 pane = mix(vec3(0.10, 0.12, 0.14), vec3(0.50, 0.58, 0.66), u_glass.x + u_glass.y * fres);
+  vec3 pane = u_paneBase + u_paneGain * fres;
   col = mix(col, pane, glass * detail);
   // Far away, windows blend into a darker average.
   col = mix(col, col * 0.86, (1.0 - detail) * step(flags, 0.5) * step(st, 2.5) * step(1.6, L) * step(3.0, z) * float(part == 0));
@@ -637,7 +641,7 @@ void main() {
   // Glass of the dormer windows.
   vec3 view = normalize(u_camera - v_world);
   float fres = pow(1.0 - max(dot(N, view), 0.0), 2.0);
-  col = mix(col, mix(vec3(0.10, 0.12, 0.14), vec3(0.50, 0.58, 0.66), u_glass.x + u_glass.y * fres), glass * detail);
+  col = mix(col, u_paneBase + u_paneGain * fres, glass * detail);
 
   float light = 0.55 + 0.55 * max(dot(nrm, u_sun), 0.0);
   col *= light * ao;
@@ -1004,8 +1008,8 @@ void main() {
             if (q.y > fan) {
               // Fanlight: a grille over glass.
               float gr = 1.0 - smoothstep(0.012, 0.012 + aa.x, abs(fract(q.x / 0.14) - 0.5) * 0.14);
-              inside = mix(vec3(0.12, 0.13, 0.15), iron, gr);
-              glass = (1.0 - gr) * cov * 0.8;
+              inside = mix(iron, u_fanBack, 1.0 - gr);
+              glass = (1.0 - gr) * (cov * u_fanGlass);
             } else {
               // Two leaves with moulded panels.
               float leafW = big ? dwid * 0.5 : dwid;
@@ -1105,7 +1109,7 @@ void main() {
   // Glass: dark, reflecting the sky more at a slant (black holes in the period look before 1870).
   vec3 view = normalize(V);
   float fres = pow(1.0 - max(dot(N, view), 0.0), 2.0);
-  vec3 pane = mix(vec3(0.10, 0.12, 0.14), vec3(0.50, 0.58, 0.66), u_glass.x + u_glass.y * fres);
+  vec3 pane = u_paneBase + u_paneGain * fres;
   col = mix(col, pane, glass * smoothstep(0.0, 0.3, detail));
   // Far away, windows blend into a darker average.
   col = mix(col, col * 0.86, (1.0 - detail) * step(flags, 0.5) * step(1.6, L) * step(3.0, z));
@@ -1467,7 +1471,7 @@ void main() {
   }
   vec3 view = normalize(V);
   float fres = pow(1.0 - max(dot(N, view), 0.0), 2.0);
-  col = mix(col, mix(vec3(0.10, 0.12, 0.14), vec3(0.50, 0.58, 0.66), u_glass.x + u_glass.y * fres), glass * detail);
+  col = mix(col, mix(vec3(0.10, 0.12, 0.14), vec3(0.50, 0.58, 0.66), 0.25 + 0.5 * fres), glass * detail);
   float light = 0.62 + 0.48 * max(dot(nrm, u_sun), 0.0);
   light *= streetShade(v_world.z);
   col *= mix(light * ao, 1.0, emissive);
