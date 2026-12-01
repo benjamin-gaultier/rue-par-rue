@@ -8,13 +8,15 @@ import {
   latinCross,
   MeshData,
   normalisePoly,
+  openUntil,
   orientedBox,
   ROOF_MATERIAL,
   signedArea,
   STYLE,
   type BuildingSpec,
   type Poly,
-  type Ring
+  type Ring,
+  wallRuns
 } from './citygen'
 import { aliveIn, lifeOf, roofOf, seedOf, styleOf, westFront, type CityProps } from './city3d'
 
@@ -111,6 +113,57 @@ describe('buildings', () => {
     const later = { ...b, life: [1900, 1e4, 0, 0] as [number, number, number, number] }
     const gone = { ...a, life: [-1e4, 1860, 0, 0] as [number, number, number, number] }
     expect(party(buildCity([gone, later]).facades)).toBe(0)
+  })
+
+  it('opens a party wall until its neighbour is built', () => {
+    const a = spec([normalisePoly([rect(0, 0, 10, 10)])!])
+    const b = spec([normalisePoly([rect(10.3, 0, 20, 10)])!], { life: [1851, 1e4, 0, 0] })
+    const { facades } = buildCity([a, b])
+    // a_a.w is 1 on party walls; the life (a_l) says in which years each is shown.
+    const walls = (year: number, party: number) =>
+      corners(facades).filter((v) => facades.a[v * 4 + 3] === party && facades.c[v * 4] === 0 && aliveIn(facades.life.slice(v * 4, v * 4 + 4) as [number, number, number, number], year) && facades.normal[v * 3] > 0.9 && facades.position[v * 3] < 10.1).length
+    expect(walls(1836, 1)).toBe(0)
+    expect(walls(1836, 0)).toBeGreaterThan(0)
+    expect(walls(1900, 1)).toBeGreaterThan(0)
+    expect(walls(1900, 0)).toBe(0)
+    expect(openUntil([{ life: [1851, 1e4, 0, 0] }], [-1e4, 1e4, 0, 0])).toBe(1851)
+    expect(openUntil([{ life: [-1e4, 1e4, 0, 0] }, { life: [1851, 1e4, 0, 0] }], [-1e4, 1e4, 0, 0])).toBeNull()
+    expect(openUntil([], [-1e4, 1e4, 0, 0])).toBeNull()
+  })
+
+  it('leaves the other facades of a house as they were when a wall opens until its neighbour is built', () => {
+    // The open wall (east, x = 10) comes before the north and west walls going round the ring.
+    const a = spec([normalisePoly([rect(0, 0, 10, 10)])!], { height: 15 })
+    const b = (from: number) => spec([normalisePoly([rect(10.3, 0, 20, 10)])!], { life: [from, 1e4, 0, 0] })
+    // Ground floor codes and wall numbers of house a's walls away from the east side, and its shopfronts there.
+    const others = (from: number) => {
+      const { facades, details } = buildCity([a, b(from)])
+      const pick = (m: MeshData) => corners(m).flatMap((v, t) => (m.owner[t] === 0 && m.position[v * 3] < 9.9 ? [[...m.c.slice(v * 4, v * 4 + 4), ...m.life.slice(v * 4, v * 4 + 2), ...m.position.slice(v * 3, v * 3 + 3)]] : []))
+      return { walls: pick(facades), shops: pick(details) }
+    }
+    const opened = others(1851)
+    expect(opened.walls.length).toBeGreaterThan(0)
+    expect(opened).toEqual(others(-1e4))
+  })
+
+  it('joins short walls along one line into a run, so their bays run on', () => {
+    // A front wavering by 0.3 m in 1 m steps, then a corner and a long wall.
+    const ring: Ring = [[0, 0], [1, 0.3], [2, 0], [3, 0.3], [4, 0], [4, 10], [0, 10]]
+    const runs = wallRuns(ring, [0, 1, 2, 3, 4, 5, 6])
+    const L = Math.hypot(1, 0.3)
+    expect(runs.slice(0, 4).map((r) => r.head)).toEqual([0, 0, 0, 0])
+    expect(runs[3].u0).toBeCloseTo(3 * L)
+    expect(runs[0].run).toBeCloseTo(4 * L)
+    // Long walls stay alone; a party wall (edge 2 left out) breaks the run.
+    expect(runs[4]).toEqual({ u0: 0, run: 10, head: 4 })
+    const broken = wallRuns(ring, [0, 1, 3, 4])
+    expect(broken[0].run).toBeCloseTo(2 * L)
+    expect(broken[2].head).toBe(2)
+    // A long wall in line with a short one keeps its own bays.
+    const mixed = wallRuns([[0, 0], [1, 0.1], [7, 0], [7, 10], [0, 10]], [0, 1, 2, 3])
+    expect(mixed[1]).toEqual({ u0: 0, run: Math.hypot(6, 0.1), head: 1 })
+    // A front of long walls is left as it was.
+    expect(wallRuns(rect(0, 0, 10, 10), [0, 1, 2, 3]).map((r) => r.run)).toEqual([10, 10, 10, 10])
   })
 
   it('roofs a Latin-cross church: nave and transept ridges at one height, gables, a half-cone over the apse', () => {
