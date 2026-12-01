@@ -868,8 +868,8 @@ export function addBuilding(spec: BuildingSpec, owner: number, walls: MeshData, 
           if (L > 3.5 && Math.abs(za - zb) < 0.05) chimneyEdges.push({ mid, inward: [-n[0], -n[1]], along: [(b[0] - a[0]) / L, (b[1] - a[1]) / L], L })
           const around = neighbours?.around?.(probePoint(a, b), owner) ?? []
           const [p1, p2] = neighbours?.around ? partyNeighbours(around, spec.life) : [0, 0]
-          // A neighbour built after this house: until it stands the wall faces open ground, and has its windows.
-          const from = ordinary && corbel === 0 ? openUntil(around, spec.life) : null
+          // An old house whose neighbour is built after it: until the neighbour stands the wall faces open ground, and has its windows.
+          const from = spec.style === STYLE.old && corbel === 0 ? openUntil(around, spec.life) : null
           const [l0, l1, l2, l3] = spec.life
           wallQuad(own, owner, a, b, za, zb, L, n, 1, [...bv], from === null ? spec.life : [from, l1, l2, l3], [PART.wall, sid * 64, p1, p2])
           if (from === null) continue
@@ -882,8 +882,8 @@ export function addBuilding(spec: BuildingSpec, owner: number, walls: MeshData, 
         eaveEdge[i] = ri === 0 && L > 1 && Math.abs(za - placed.eave) < 0.05 && Math.abs(zb - placed.eave) < 0.05
       }
       const corbelled = corbel > 0 && ri === 0 && placed.eave > floorLayout(spec.style, placed.eave, floorH).ground + 1.5
-      if (!corbelled && ordinary) {
-        // Short walls that run on, nearly straight, along a curved or broken street front: one wall, so its bays run on.
+      if (!corbelled && spec.style === STYLE.old) {
+        // Old houses: short walls along one line of a curved or wavering street front make one wall, so its bays run on.
         wallRuns(ring, edgeOf).forEach((r, k) => {
           const f = facades[first + k]
           f.u0 = r.u0
