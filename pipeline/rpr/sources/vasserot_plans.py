@@ -537,6 +537,19 @@ GREY_FILL = 25
 """A pale grey wash is patchy (quai des Orfèvres n°4 bis is 6 to 23 below its
 paper): the washed patches are closed over gaps this wide (px)."""
 
+PALE_WINDOW = 21
+"""`pale_rooms` averages redness over a square this wide (px, at 2,000 px a
+sheet): wider than a wall, narrower than a room."""
+PALE_RED = 2.0
+"""A room this much redder than the paper in a* (averaged) is washed pink. The
+pale rooms the pink threshold of `segment` (5) misses are 3 to 4 above their
+paper (median, rue Saint-Landry n°4 and n°6, rue de Perpignan n°10 and n°12,
+place Dauphine); the yards left white, 0 to 1."""
+PALE_INK = 40
+"""Pixels this much darker than the paper in L* are ink, left out of the average."""
+PALE_GAIN = 1.1
+"""The whole reading replaces the pink found when it is this much larger."""
+
 
 def grey_wash(L, da, db, paper_l: int):
     """Rooms washed grey: darker than the paper, neither pink nor yellower.
@@ -768,6 +781,52 @@ def segment(path: Path, thin: bool = False, grey: bool = False):
     pad = 10
     bbox = (max(0, x - pad), max(0, y - pad), min(W, x + w + pad), min(H, y + h + pad))
     return prop_filled, built, bbox, bool(walls_only), SEGMENT_GREY if grey else SEGMENT_PINK
+
+
+def pale_rooms(path: Path, prop_mask, built_mask):
+    """The built part of a pink-washed sheet read whole, or None.
+
+    `segment` keeps the pixels plainly pink. Many sheets of about 1825 wash
+    their rooms so pale, and leave the stairs, passages and the walls' black
+    ink out of the wash, that the pink found covers half the house or less
+    (rue Saint-Landry n°4 writes "en bâtiment 38,29" and "en cour 6,08"; the
+    pink found covers 21 m²). Here redness is averaged over PALE_WINDOW px of
+    the property's light pixels, so a pale room reads as a whole. A room
+    PALE_RED or more above the paper in a* is built, and so are the walls
+    that touch the built part. A yard left white or washed grey or green
+    stays out: it is no redder than the paper.
+    """
+    import cv2
+    import numpy as np
+
+    img = cv2.imread(str(path))
+    if img is None:
+        return None
+    lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB).astype(np.int16)
+    L, A = lab[..., 0], lab[..., 1]
+    paper_l = int(np.median(L))
+    da = (A - int(np.median(A))).astype(np.float32)
+    inside = prop_mask > 0
+    light = (inside & (L >= paper_l - PALE_INK)).astype(np.float32)
+    k = (PALE_WINDOW, PALE_WINDOW)
+    weight = cv2.blur(light, k)
+    red = cv2.blur(da * light, k) / np.maximum(weight, 1e-3)
+    rooms = inside & (weight > 0.2) & (red >= PALE_RED)
+    built = (rooms | (built_mask > 0)).astype(np.uint8) * 255
+    walls = inside & (L < paper_l - PALE_INK)
+    near = cv2.dilate(built, np.ones((15, 15), np.uint8)) > 0
+    built = ((built > 0) | (walls & near)).astype(np.uint8) * 255
+    built = cv2.morphologyEx(built, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
+    built[~inside] = 0
+    # Fill pinholes (a room left unwashed, a stain); keep the yards.
+    contours, hierarchy = cv2.findContours(built, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+    if hierarchy is None:
+        return None
+    total = float(sum(cv2.contourArea(c) for i, c in enumerate(contours) if hierarchy[0][i][3] == -1))
+    for i, c in enumerate(contours):
+        if hierarchy[0][i][3] != -1 and cv2.contourArea(c) < 0.015 * total:
+            cv2.drawContours(built, [c], -1, 255, thickness=-1)
+    return built
 
 
 def mask_polygons(mask, simplify_px: float = 2.0):
@@ -1328,7 +1387,7 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
 
     out_dir = CACHE / "plans"
     out_dir.mkdir(parents=True, exist_ok=True)
-    features, stats = [], {"no parcel match": 0, "no drawing found": 0, "poor fit": 0, "traced": 0, "image missing": 0, "wrong scale": 0, "turned": 0, "turned back": 0, "ink read in part": 0, "open yard": 0, "own scale": 0, "scan of another house": 0, "thin lines": 0, "grey wash": 0, "half turned": 0}
+    features, stats = [], {"no parcel match": 0, "no drawing found": 0, "poor fit": 0, "traced": 0, "image missing": 0, "wrong scale": 0, "turned": 0, "turned back": 0, "ink read in part": 0, "open yard": 0, "own scale": 0, "scan of another house": 0, "thin lines": 0, "grey wash": 0, "half turned": 0, "pale rooms": 0}
     for p in plans:
         if p.id not in matches or any(pid not in parcels for pid in matches[p.id][0]):
             stats["no parcel match"] += 1
@@ -1442,6 +1501,18 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
             if footprint.is_empty:
                 counts["poor fit"] += 1
                 return None
+            wash_share = None
+            if drawing == SEGMENT_PINK and not walls_only:
+                # The fit is made with the plainly pink rooms; the footprint
+                # takes the pale rooms, stairs and walls too (`pale_rooms`).
+                whole_mask = pale_rooms(img, prop_mask, built_mask)
+                whole = mask_polygons(whole_mask, 2.0) if whole_mask is not None else None
+                if whole is not None:
+                    read = place(to_math(whole), fit).intersection(parcels[pid].buffer(0.5))
+                    if read.area > PALE_GAIN * footprint.area:
+                        wash_share = round(footprint.area / parcels[pid].area, 2)
+                        footprint = read.union(footprint)
+                        counts["pale rooms"] += 1
             return (
                 {
                     "type": "Feature",
@@ -1469,6 +1540,7 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
                         "way_by": fit.way_by,
                         "front_off": front_of(fit, outline),
                         "built_share": round(footprint.area / parcels[pid].area, 2),
+                        "wash_share": wash_share,
                     },
                     "geometry": mapping(transform(l93_to_wgs, footprint)),
                 }
