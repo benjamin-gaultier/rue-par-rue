@@ -478,3 +478,26 @@ def test_concordance_finds_the_1836_parcel_of_a_sheet_drawn_under_a_later_addres
     assert vp.concordance_match(plan("8148", "Paris - Constantine (rue de) n°22 [en fait : 28 bis]"), table, index, known) == ["PA7550"]
     assert vp.concordance_match(plan("8142", "Paris - Constantine (rue de) n°11"), table, index, known) == ["PA7760"]
     assert vp.concordance_match(plan("8104", "Paris - Cité (rue de la) n°11"), table, index, known) is None
+
+
+def test_pale_rooms_reads_pale_rooms_and_walls_but_not_a_white_yard(tmp_path):
+    import numpy as np
+
+    def draw(cv2, img):
+        cv2.rectangle(img, (200, 300), (400, 500), (150, 140, 235), -1)  # a room washed pink
+        cv2.rectangle(img, (200, 500), (300, 700), (200, 217, 230), -1)  # a room washed pale (a* 4 above the paper)
+        # The yard, (300, 500)-(400, 700), is left white.
+        cv2.rectangle(img, (200, 300), (400, 700), (30, 30, 30), 9)
+        cv2.line(img, (200, 500), (400, 500), (30, 30, 30), 9)
+        cv2.line(img, (300, 500), (300, 700), (30, 30, 30), 9)
+
+    path = _sheet(tmp_path, draw)
+    prop = np.zeros((1000, 700), np.uint8)
+    prop[296:705, 196:405] = 255
+    pink = np.zeros_like(prop)
+    pink[305:496, 205:396] = 255  # what `segment` finds: the plainly pink room
+    built = vp.pale_rooms(path, prop, pink)
+    assert built[400, 300] and built[600, 250]  # both rooms
+    assert built[300, 300] and built[600, 200]  # the walls round them
+    assert not built[600, 350]  # the yard
+    assert not built[200, 300]  # nothing outside the property
