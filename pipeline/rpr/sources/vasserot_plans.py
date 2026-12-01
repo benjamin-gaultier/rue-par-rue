@@ -149,6 +149,14 @@ ALONG_WITHIN_M = 0.75
 FRONT_WITHIN = 45.0
 FRONT_OTHERS = 90.0
 FRONT_MIN_M = 1.0
+# A fit placed on overlap whose bottom faces away from its address point is
+# turned half round (`half_turn`) when the turned fit overlaps nearly as well.
+# On the Cité, of 131 sheets traced before this check, 44 placed on overlap
+# faced away by more than 90°, 35 of them by 165° to 180°: a near-rectangular
+# drawing on a near-rectangular parcel, the street front on the yard. Turned
+# half round, 32 face their point within 14° and lose at most 0.036 of their
+# overlap; all 32 scans write the street they were matched by under the drawing.
+HALF_TURN_TIE = 0.04
 # Slides within 1% of the drawing's area of the best count as tied (`best_shift`).
 SLIDE_TIE = 0.01
 
@@ -947,6 +955,50 @@ def straighten(outline_px, parcel_m, fit: Fit) -> Fit | None:
     return Fit(scale=fit.scale, angle=(fit.angle + by) % 360, dx=dx, dy=dy, iou=round(iou, 3), turn=t, turned_back=by)
 
 
+def half_turn(outline_px, parcel_m, fit: Fit, front_at) -> Fit | None:
+    """The fit turned half round, when the overlap alone chose the wrong way.
+
+    A near-rectangular drawing overlaps a near-rectangular parcel almost as well
+    either way round, and `register` keeps whichever overlaps a little more,
+    sometimes with the street front on the yard. When the fit's bottom faces
+    away from the house's address point (`front_at`, metres) by more than
+    FRONT_OTHERS, the fit turned by 180° (refined within 3°, then checked by
+    `straighten`) is returned if it overlaps the parcel within HALF_TURN_TIE of
+    the fit and its bottom faces the point within FRONT_WITHIN. None otherwise.
+    """
+    from shapely.affinity import rotate, scale, translate
+
+    if front_at is None or front_at.is_empty:
+        return None
+    o = scale(to_math(outline_px), xfact=fit.scale, yfact=fit.scale, origin=(0, 0))
+    pc = parcel_m.centroid
+
+    def at(angle: float):
+        g = rotate(o, angle, origin=(0, 0))
+        c = g.centroid
+        g = translate(g, pc.x - c.x, pc.y - c.y)
+        union = g.union(parcel_m).area
+        return (g.intersection(parcel_m).area / union if union else 0.0), pc.x - c.x, pc.y - c.y
+
+    off = front_off(fit.angle, place(to_math(outline_px), fit).centroid, front_at)
+    if off is None or off <= FRONT_OTHERS:
+        return None
+    tried = []
+    for q in range(-12, 13):
+        angle = (fit.angle + 180 + q / 4) % 360
+        tried.append((*at(angle), angle))
+    iou, dx, dy, angle = max(tried)
+    if iou < fit.iou - HALF_TURN_TIE:
+        return None
+    twin = straighten(outline_px, parcel_m, Fit(scale=fit.scale, angle=angle, dx=dx, dy=dy, iou=round(iou, 3)))
+    if twin is None or twin.iou < fit.iou - HALF_TURN_TIE:
+        return None
+    off = front_off(twin.angle, place(to_math(outline_px), twin).centroid, front_at)
+    if off is None or off > FRONT_WITHIN:
+        return None
+    return twin
+
+
 def sheet_m_per_px(long_cm: float | None, scale: float, long_px: int) -> float | None:
     """Metres on the ground per pixel of the scan, from the paper's long side and the sheet's scale."""
     return long_cm / 100 * scale / long_px if long_cm and long_px else None
@@ -1276,7 +1328,7 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
 
     out_dir = CACHE / "plans"
     out_dir.mkdir(parents=True, exist_ok=True)
-    features, stats = [], {"no parcel match": 0, "no drawing found": 0, "poor fit": 0, "traced": 0, "image missing": 0, "wrong scale": 0, "turned": 0, "turned back": 0, "ink read in part": 0, "open yard": 0, "own scale": 0, "scan of another house": 0, "thin lines": 0, "grey wash": 0}
+    features, stats = [], {"no parcel match": 0, "no drawing found": 0, "poor fit": 0, "traced": 0, "image missing": 0, "wrong scale": 0, "turned": 0, "turned back": 0, "ink read in part": 0, "open yard": 0, "own scale": 0, "scan of another house": 0, "thin lines": 0, "grey wash": 0, "half turned": 0}
     for p in plans:
         if p.id not in matches or any(pid not in parcels for pid in matches[p.id][0]):
             stats["no parcel match"] += 1
@@ -1319,7 +1371,7 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
                 )
 
             fit = register(outline, parcels[pid])
-            placed = "overlap"
+            placed, half_turned = "overlap", False
             if drawing == SEGMENT_GREY:
                 # A grey reading is the washed rooms alone: the stairs and
                 # passages left white are not in it, so fitting it by areas
@@ -1366,6 +1418,11 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
                     sheet_m = straight.scale * max(prop_mask.shape[:2])
                     scale = fitted_scale(sheet_m, p.long_cm)
                 fit = straight
+                if placed == "overlap":
+                    turned = half_turn(outline, parcels[pid], fit, front_point(p.id))
+                    if turned is not None:
+                        fit, half_turned = turned, True
+                        counts["half turned"] += 1
             if fit.turned_back and drawing == SEGMENT_INK:
                 # A reading of the ink walls that fits only once turned back is
                 # rejected. When the walls on one side are too pale or broken to
@@ -1403,6 +1460,7 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
                         "scale": round(scale) if scale else None,
                         "turn": fit.turn,
                         "turned_back": fit.turned_back or None,
+                        "half_turned": half_turned or None,
                         "placed": placed,
                         "inside": fit.inside,
                         "covered": fit.covered,
