@@ -2,7 +2,7 @@
 stream: cite1836
 priority: 2
 status: done
-done: 2026-12-01, PR #PRNUM: an overlap fit facing away from its address point by more than 90° is turned half round when it then overlaps within 0.04 and faces its point within 45°: 32 turned (all 32 scans write their street under the drawing), fits facing away by more than 90° 44 → 11, 134 traced, none lost, 30 buildings of the 3D model reshaped; the quarter turns left are in cite1836-quarter-turned-fits
+done: 2026-12-01, PR #69: an overlap fit facing away from its address point by more than 90° is turned half round when it then overlaps within 0.04 and faces its point within 45°: 32 turned (all 32 scans write their street under the drawing), fits facing away by more than 90° 44 → 11, 134 traced, none lost, 30 buildings of the 3D model reshaped; the quarter turns left are in cite1836-quarter-turned-fits
 added: 2026-11-30
 needs: [cite1836-yard-way-round]
 ---
