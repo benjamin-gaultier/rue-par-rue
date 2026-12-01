@@ -1,7 +1,8 @@
 ---
 stream: cite1836
 priority: 3
-status: open
+status: done
+done: 2026-12-01, PR #71: pink-washed footprints read with their pale rooms, stairs and walls; median built share 0.74 → 0.94, median IoU with the block atlas 0.75 → 0.87, 134 sheets still traced
 added: 2026-11-29
 needs: []
 ---

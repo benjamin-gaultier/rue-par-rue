@@ -81,7 +81,7 @@
       "rule": 57
     },
     "license": "Vasserot parcels and block atlas buildings: ODbL (ALPAGE). APUR buildings: ODbL.",
-    "updated_at": "2026-12-01T09:34:11Z"
+    "updated_at": "2026-12-01T18:02:55Z"
   },
   "traced_cite": {
     "area": "cite",
@@ -100,8 +100,9 @@
     "thin lines": 6,
     "grey wash": 8,
     "half turned": 32,
+    "pale rooms": 84,
     "file": "3d/vasserot-traced-cite.geojson",
-    "updated_at": "2026-12-01T09:32:25Z"
+    "updated_at": "2026-12-01T18:00:40Z"
   },
   "thumbs_cite": {
     "area": "cite",
@@ -237,7 +238,7 @@
     },
     "model": "cite-1836.geojson",
     "source": "SoDUCo, Annuaires historiques parisiens 1798-1914 (Nakala, Licence Ouverte / Etalab 2.0), from Bottin's Almanach du commerce (BnF Gallica)",
-    "updated_at": "2026-12-01T09:34:14Z"
+    "updated_at": "2026-12-01T18:02:57Z"
   },
   "scenes": {
     "count": 2,

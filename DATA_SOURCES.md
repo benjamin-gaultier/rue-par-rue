@@ -42,7 +42,7 @@ Checked on 2026-11-27 (backlog item `cite1836-block-atlas`).
 
 **Coverage.** The layer covers central Paris (2.298–2.384° E, 48.841–48.883° N). In the Cité and Palais de Justice quarters it sorts 609 of the 611 parcels into built and open; the two it leaves are in the Palais de Justice quarter, the Palais itself among them. Over the whole model area it speaks for 2,286 of the 2,342 parcels of demolished houses that have no traced sheet. On the Cité's built parcels, a median 89% of the parcel is built.
 
-**How it compares with the house sheets.** On the 107 parcels with a traced sheet, the sheet's footprint and the atlas's built part overlap with a median IoU of 0.71. The atlas is coarser: it often colours a whole small parcel as built where the sheet shows a light well or a small yard. So a traced sheet comes first, and the atlas is used for the rest.
+**How it compares with the house sheets.** On the parcels of the 134 traced sheets, the sheet's footprint and the atlas's built part of the parcel overlap with a median IoU of 0.87 (0.75 before the pale rooms, stairs and walls of the pink-washed sheets were read, 2026-12-01). The atlas is coarser: it often colours a whole small parcel as built where the sheet shows a light well or a small yard. So a traced sheet comes first, and the atlas is used for the rest.
 
 ## Albert-Kahn licences
 
