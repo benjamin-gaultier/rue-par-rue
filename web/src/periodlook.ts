@@ -130,6 +130,23 @@ export function periodLook(year: number): PeriodLook | null {
   return LOOKS.find((l) => year < l.until)?.look ?? null
 }
 
+/** Window glass of the model: grey panes that reflect a pale sky (base + fresnel gain, u_glass). */
+const GLASS: [number, number] = [0.25, 0.5]
+/** In the streets of Marville's photographs the panes are black holes, a faint glint at a slant at most. */
+const GLASS_OLD: [number, number] = [-0.12, 0.3]
+/** The dark panes stop with Marville's photographs; Atget's and later streets keep the model's glass. */
+export const GLASS_OLD_UNTIL = 1870
+
+/**
+ * How window glass reflects the sky for `year` with the scene dressed by `scene` (0 to 1):
+ * the shaders draw mix(dark, sky, base + gain * fresnel). Worked out here, once per change,
+ * so the shaders spend no instruction on it.
+ */
+export function glassReflection(year: number, scene: number): [number, number] {
+  const k = year < GLASS_OLD_UNTIL ? scene : 0
+  return [GLASS[0] + (GLASS_OLD[0] - GLASS[0]) * k, GLASS[1] + (GLASS_OLD[1] - GLASS[1]) * k]
+}
+
 /** The line the app shows while the look is on. */
 export function periodLabel(look: PeriodLook): string {
   const walls = look.scene > 0 ? ', walls worn as in the photographs of the time' : ''

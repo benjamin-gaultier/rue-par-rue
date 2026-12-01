@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canvasFilter, periodLabel, periodLook, printFilter, printTables } from './periodlook'
+import { canvasFilter, glassReflection, GLASS_OLD_UNTIL, periodLabel, periodLook, printFilter, printTables } from './periodlook'
 
 describe('periodLook', () => {
   it('follows the photographs of each period', () => {
@@ -87,5 +87,21 @@ describe('periodLook', () => {
     expect(svg).toContain('values="0.1 0.3 0.6 0 0 0.1 0.3 0.6 0 0 0.1 0.3 0.6 0 0 0 0 0 1 0"')
     expect(svg).toContain(`feFuncG type="table" tableValues="${printTables(look.print!)[1].join(' ')}"`)
     expect(canvasFilter(look)).toBe('url(#period-albumen) blur(0.5px)')
+  })
+})
+
+describe('glassReflection', () => {
+  it('keeps the model glass without the look, and from Atget on', () => {
+    expect(glassReflection(1836, 0)).toEqual([0.25, 0.5])
+    expect(glassReflection(1900, 0.8)).toEqual([0.25, 0.5])
+    expect(glassReflection(GLASS_OLD_UNTIL, 1)).toEqual([0.25, 0.5])
+  })
+
+  it('turns the panes of the old streets into dark holes', () => {
+    const [base, gain] = glassReflection(1836, 1)
+    expect(base).toBeLessThan(0)
+    expect(base + gain).toBeLessThan(0.25)
+    const half = glassReflection(1865, 0.5)
+    expect(half[0]).toBeCloseTo((0.25 + base) / 2)
   })
 })
