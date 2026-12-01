@@ -723,7 +723,9 @@ function roofFor(poly: Poly, spec: BuildingSpec, owner: number, roofs: MeshData,
 
 /**
  * Short facade walls of a ring (under `short` metres) that follow one line,
- * joined into one wall; longer walls keep their own bays. Traced footprints cut a curved or
+ * joined into one wall; longer walls keep their own bays. The default is the
+ * shortest wall that gets a window bay of its own, so no wall that has bays
+ * alone is changed. Traced footprints cut a curved or
  * wavering street front into many short edges, and an edge too short for a
  * window bay was drawn blind; joined, the bays run on along the whole front.
  * Walls join, going round the ring, while every corner between them stays
@@ -732,7 +734,7 @@ function roofFor(poly: Poly, spec: BuildingSpec, owner: number, roofs: MeshData,
  * ring[i] to ring[i + 1]). For each: where it starts along its run, the run's
  * length, and which of `edges` (by position) starts the run.
  */
-export function wallRuns(ring: Ring, edges: number[], tol = 0.6, short = 2.5): { u0: number; run: number; head: number }[] {
+export function wallRuns(ring: Ring, edges: number[], tol = 0.6, short = 1.6): { u0: number; run: number; head: number }[] {
   const n = ring.length
   const next = (i: number) => (i + 1) % n
   const len = (i: number) => Math.hypot(ring[next(i)][0] - ring[i][0], ring[next(i)][1] - ring[i][1])
@@ -874,7 +876,8 @@ export function addBuilding(spec: BuildingSpec, owner: number, walls: MeshData, 
           wallQuad(own, owner, a, b, za, zb, L, n, 1, [...bv], from === null ? spec.life : [from, l1, l2, l3], [PART.wall, sid * 64, p1, p2])
           if (from === null) continue
           edgeOf.push(i)
-          facades.push({ a, b, L, n, za, zb, ri, idx: wallCount++ % 64, eave: placed.eave, u0: 0, run: L, life: [l0, from, l2, l3] })
+          // Numbered after the house's own facades (below), so theirs, which seed their shops and signs, stay as they were.
+          facades.push({ a, b, L, n, za, zb, ri, idx: -1, eave: placed.eave, u0: 0, run: L, life: [l0, from, l2, l3] })
           continue
         }
         edgeOf.push(i)
@@ -884,12 +887,15 @@ export function addBuilding(spec: BuildingSpec, owner: number, walls: MeshData, 
       const corbelled = corbel > 0 && ri === 0 && placed.eave > floorLayout(spec.style, placed.eave, floorH).ground + 1.5
       if (!corbelled && spec.style === STYLE.old) {
         // Old houses: short walls along one line of a curved or wavering street front make one wall, so its bays run on.
-        wallRuns(ring, edgeOf).forEach((r, k) => {
+        const runs = wallRuns(ring, edgeOf)
+        const size = new Map<number, number>()
+        runs.forEach((r) => size.set(r.head, (size.get(r.head) ?? 0) + 1))
+        runs.forEach((r, k) => {
+          if (size.get(r.head)! < 2) return
           const f = facades[first + k]
           f.u0 = r.u0
           f.run = r.run
           f.head = facades[first + r.head]
-          f.idx = facades[first + r.head].idx
         })
       }
       if (corbelled) {
@@ -923,13 +929,19 @@ export function addBuilding(spec: BuildingSpec, owner: number, walls: MeshData, 
     }
   }
 
+  // A wall that was blind before (joined into a run, or open until its neighbour is built) changes nothing
+  // on the house's other facades: it is numbered after them, cannot take the carriage door, and gets the shop names left over.
+  const added = (f: (typeof facades)[number]) => f.head !== undefined || f.life !== undefined
+  for (const f of facades) if (f.idx < 0) f.idx = wallCount++ % 64
+  for (const f of facades) if (f.head) f.idx = (f.head as (typeof facades)[number]).idx
+  facades.sort((p, q) => Number(added(p)) - Number(added(q)))
   // The carriage door goes on the longest street facade of a large building.
-  const street = facades.filter((f) => f.ri === 0 && (f.head ?? f) === f)
-  const longest = street.reduce<(typeof facades)[number] | undefined>((m, f) => (!m || f.run > m.run ? f : m), undefined)
+  const street = facades.filter((f) => f.ri === 0 && !added(f))
+  const longest = street.reduce<(typeof facades)[number] | undefined>((m, f) => (!m || f.L > m.L ? f : m), undefined)
   const wantsCochere =
     ordinary &&
     longest !== undefined &&
-    ((spec.style === STYLE.haussmann && longest.run >= 8) || (spec.style === STYLE.old && longest.run >= 13 && spec.height >= 14 && ihash(sid, 0, 51) < 0.6))
+    ((spec.style === STYLE.haussmann && longest.L >= 8) || (spec.style === STYLE.old && longest.L >= 13 && spec.height >= 14 && ihash(sid, 0, 51) < 0.6))
   const layouts = new Map<object, ReturnType<typeof groundLayout>>()
   // Some houses demolished in the 1860s still showed their timber frames.
   const timber = spec.style === STYLE.old && spec.life[1] <= 1870 && ihash(sid, 0, 50) < 0.1
@@ -979,7 +991,7 @@ export function addBuilding(spec: BuildingSpec, owner: number, walls: MeshData, 
       if (capA) wallQuad(own, owner, f.a, A, f.za, f.za, corbel, [-t[0], -t[1], 0], 1, fb, spec.life, [PART.wall, sid * 64, 0, 0], g)
       if (capB) wallQuad(own, owner, B, f.b, f.zb, f.zb, corbel, t, 1, fb, spec.life, [PART.wall, sid * 64, 0, 0], g)
     } else wallQuad(own, owner, f.a, f.b, f.za, f.zb, f.run, f.n, 0, fb, f.life ?? spec.life, wc, 0, f.u0, f.L)
-    if (!courtyard) addShopfronts(details, { owner, b: fb, life: f.life ?? spec.life, id: sid * 64 + f.idx }, f.a, f.b, spec.style, sid, f.idx, layout, floorLayout(spec.style, f.eave, floorH).ground, f.life ?? spec.life, f.life ? undefined : spec.shops, [f.u0, f.L])
+    if (!courtyard) addShopfronts(details, { owner, b: fb, life: f.life ?? spec.life, id: sid * 64 + f.idx }, f.a, f.b, spec.style, sid, f.idx, layout, floorLayout(spec.style, f.eave, floorH).ground, f.life ?? spec.life, f.life ? undefined : spec.shops, f.head ? [f.u0, f.L] : undefined)
   }
 
   // Cornices, string courses and balconies along the street sides.

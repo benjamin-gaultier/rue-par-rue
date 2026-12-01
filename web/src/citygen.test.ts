@@ -131,6 +131,21 @@ describe('buildings', () => {
     expect(openUntil([], [-1e4, 1e4, 0, 0])).toBeNull()
   })
 
+  it('leaves the other facades of a house as they were when a wall opens until its neighbour is built', () => {
+    // The open wall (east, x = 10) comes before the north and west walls going round the ring.
+    const a = spec([normalisePoly([rect(0, 0, 10, 10)])!], { height: 15 })
+    const b = (from: number) => spec([normalisePoly([rect(10.3, 0, 20, 10)])!], { life: [from, 1e4, 0, 0] })
+    // Ground floor codes and wall numbers of house a's walls away from the east side, and its shopfronts there.
+    const others = (from: number) => {
+      const { facades, details } = buildCity([a, b(from)])
+      const pick = (m: MeshData) => corners(m).flatMap((v, t) => (m.owner[t] === 0 && m.position[v * 3] < 9.9 ? [[...m.c.slice(v * 4, v * 4 + 4), ...m.life.slice(v * 4, v * 4 + 2), ...m.position.slice(v * 3, v * 3 + 3)]] : []))
+      return { walls: pick(facades), shops: pick(details) }
+    }
+    const opened = others(1851)
+    expect(opened.walls.length).toBeGreaterThan(0)
+    expect(opened).toEqual(others(-1e4))
+  })
+
   it('joins short walls along one line into a run, so their bays run on', () => {
     // A front wavering by 0.3 m in 1 m steps, then a corner and a long wall.
     const ring: Ring = [[0, 0], [1, 0.3], [2, 0], [3, 0.3], [4, 0], [4, 10], [0, 10]]
