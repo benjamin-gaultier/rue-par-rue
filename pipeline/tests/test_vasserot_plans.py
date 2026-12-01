@@ -351,6 +351,45 @@ def test_fit_inside_takes_the_way_round_from_the_address_point():
     assert vp.fit_inside(house, parcel, 0.05, atlas_built=atlas, front_at=_ground(Point(-20, 200), 37)) is None
 
 
+def test_half_turn_brings_the_street_front_onto_the_street():
+    from shapely.geometry import Point
+
+    # A deep, narrow house with a yard at the back (top of the sheet), on a
+    # rectangular parcel: it overlaps the parcel as well either way round.
+    house = Polygon([(0, 0), (200, 0), (200, 120), (120, 120), (120, 160), (200, 160), (200, 400), (0, 400)])
+    parcel = _ground(Polygon([(0, 0), (200, 0), (200, 400), (0, 400)]), 37)
+    street = _ground(Point(100, 430), 37)  # the address point, under the drawing
+    s = vp.register(house, parcel).scale
+
+    def at(angle):  # the house at `angle`, centred on the parcel
+        c = rotate(scale(vp.to_math(house), s, s, origin=(0, 0)), angle, origin=(0, 0)).centroid
+        return vp.Fit(scale=s, angle=angle, dx=parcel.centroid.x - c.x, dy=parcel.centroid.y - c.y, iou=0.9)
+
+    right = at(37.0)
+    # The fit turned half round, its front on the yard.
+    wrong = vp.straighten(house, parcel, at(217.0))
+    assert vp.front_off(wrong.angle, vp.place(vp.to_math(house), wrong).centroid, street) > 170
+    turned = vp.half_turn(house, parcel, wrong, street)
+    assert turned is not None and abs(((turned.angle - right.angle) + 180) % 360 - 180) < 1
+    assert turned.iou >= wrong.iou - vp.HALF_TURN_TIE
+    # A fit that already faces its point is left as it is.
+    assert vp.half_turn(house, parcel, turned, street) is None
+    # So is one whose point stands on its side: it may be a corner house.
+    assert vp.half_turn(house, parcel, wrong, _ground(Point(-30, 200), 37)) is None
+    assert vp.half_turn(house, parcel, wrong, None) is None
+
+
+def test_half_turn_keeps_a_fit_that_overlaps_far_better_as_it_is():
+    from shapely.geometry import Point
+
+    # A house wider at the back than at the front: turned half round, it no
+    # longer fits its parcel, whatever the address point says.
+    house = Polygon([(0, 0), (300, 0), (300, 150), (200, 150), (200, 400), (0, 400)])
+    parcel = _ground(house, 37)
+    fit = vp.straighten(house, parcel, vp.register(house, parcel))
+    assert vp.half_turn(house, parcel, fit, _ground(Point(100, -30), 37)) is None
+
+
 def test_best_shift_brings_a_narrow_drawing_to_the_front():
     pytest.importorskip("cv2")  # [vision] extra; CI installs only [dev,geo]
     from shapely.geometry import Point
