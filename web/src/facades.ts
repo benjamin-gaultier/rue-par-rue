@@ -414,14 +414,16 @@ export function signInfo(trade: number, listed = -1): number {
  * What the ground floor of each shop gets: a casing, an awning, projecting signs.
  * `names`: the shops the directories list in the building, given out one per run in order.
  */
-export function addShopfronts(m: MeshData, ctx: Ctx, a: Pt, b: Pt, style: number, sid: number, wall: number, layout: GroundLayout, ground: number, life: Life, names?: ShopNames) {
+export function addShopfronts(m: MeshData, ctx: Ctx, a: Pt, b: Pt, style: number, sid: number, wall: number, layout: GroundLayout, ground: number, life: Life, names?: ShopNames, span?: [number, number]) {
   const { bw, bays: n, codes } = layout
   const isShop = (k: number) => k >= 0 && k < n && codes[k % codes.length] !== BAY.plain && codes[k % codes.length] !== BAY.door
+  // A wall that is one piece of a longer run (span: where it starts along the run, its length) gets the shops that fit on it.
+  const [from, len] = span ?? [0, Infinity]
   for (const [s, e] of shopRuns(codes, n)) {
     // Neighbouring shops share a front; elsewhere a pier of wall shows between them.
-    const u0 = s * bw + (isShop(s - 1) ? 0.01 : 0.18)
-    const u1 = (e + 1) * bw - (isShop(e + 1) ? 0.01 : 0.18)
-    if (u1 - u0 < 1.2) continue
+    const u0 = s * bw + (isShop(s - 1) ? 0.01 : 0.18) - from
+    const u1 = (e + 1) * bw - (isShop(e + 1) ? 0.01 : 0.18) - from
+    if (u1 - u0 < 1.2 || u0 < -0.01 || u1 > len + 0.01) continue
     const h = (salt: number) => ihash(sid, wall * 32 + s, salt)
     const trade = tradeOf(sid, wall, s)
     const named = takeShopName(names)

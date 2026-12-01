@@ -721,11 +721,72 @@ function roofFor(poly: Poly, spec: BuildingSpec, owner: number, roofs: MeshData,
   return { rings: [split], tops: [split.map(zAt)], party: [flags], eave, top: eave + rise }
 }
 
+/**
+ * Facade walls of a ring that follow one line, joined into one wall when one
+ * of them is shorter than `short` metres. Traced footprints cut a curved or
+ * wavering street front into many short edges, and an edge too short for a
+ * window bay was drawn blind; joined, the bays run on along the whole front.
+ * Walls join, going round the ring, while every corner between them stays
+ * within `tol` metres of the straight line from the run's start to its end.
+ * `edges` are the ring indices of the facade walls in order (edge i runs from
+ * ring[i] to ring[i + 1]). For each: where it starts along its run, the run's
+ * length, and which of `edges` (by position) starts the run.
+ */
+export function wallRuns(ring: Ring, edges: number[], tol = 0.6, short = 2.5): { u0: number; run: number; head: number }[] {
+  const n = ring.length
+  const next = (i: number) => (i + 1) % n
+  const len = (i: number) => Math.hypot(ring[next(i)][0] - ring[i][0], ring[next(i)][1] - ring[i][1])
+  const pos = new Map(edges.map((i, k) => [i, k]))
+  const out = edges.map((i, k) => ({ u0: 0, run: len(i), head: k }))
+  if (!edges.length) return out
+  // Every corner strictly between ring[from] and ring[to] lies within tol of the line from one to the other.
+  const straight = (from: number, to: number) => {
+    const [ax, ay] = ring[from]
+    const dx = ring[to][0] - ax
+    const dy = ring[to][1] - ay
+    const L = Math.hypot(dx, dy)
+    if (L < 1e-6) return false
+    for (let v = next(from); v !== to; v = next(v)) if (Math.abs(dx * (ring[v][1] - ay) - dy * (ring[v][0] - ax)) / L > tol) return false
+    return true
+  }
+  // Start where a party wall ends; a ring that is all facade starts at its longest wall.
+  const start = edges.find((i) => !pos.has((i + n - 1) % n)) ?? edges.reduce((m, i) => (len(i) > len(m) ? i : m), edges[0])
+  const seen = new Set<number>()
+  for (let k = 0, i = start; k < n; k++, i = next(i)) {
+    if (!pos.has(i) || seen.has(i)) continue
+    const members = [i]
+    seen.add(i)
+    for (let j = next(i); pos.has(j) && !seen.has(j) && j !== start && straight(i, next(j)); j = next(j)) {
+      members.push(j)
+      seen.add(j)
+    }
+    if (members.length < 2 || Math.min(...members.map(len)) >= short) continue
+    const run = members.reduce((t, i) => t + len(i), 0)
+    let u = 0
+    for (const i of members) {
+      out[pos.get(i)!] = { u0: u, run, head: pos.get(members[0])! }
+      u += len(i)
+    }
+  }
+  return out
+}
+
 export interface Neighbours {
   /** True if another building that coexists with `owner` covers the point. */
   covers(p: Pt, owner: number): boolean
   /** Height and years of each coexisting building covering the point. */
   around?(p: Pt, owner: number): { height: number; life: BuildingSpec['life'] }[]
+}
+
+/**
+ * The year a party wall's first neighbour is built, when that comes after the
+ * house itself (counted from 1700, as the shader does): until then nothing
+ * stands against the wall. Null when a neighbour stands from the start.
+ */
+export function openUntil(list: { life: BuildingSpec['life'] }[], life: BuildingSpec['life']): number | null {
+  if (!list.length) return null
+  const from = Math.min(...list.map((nb) => nb.life[0]))
+  return from > Math.max(life[0], 1700) ? from : null
 }
 
 /**
@@ -768,6 +829,13 @@ export function addBuilding(spec: BuildingSpec, owner: number, walls: MeshData, 
     ri: number
     idx: number
     eave: number
+    /** Where the wall starts along its run, and the run's length (wallRuns): 0 and L for a wall alone. */
+    u0: number
+    run: number
+    /** The run's first wall, which gives the run its ground floor. */
+    head?: object
+    /** Years shown, when fewer than the building's: a wall open until its neighbour is built (openUntil). */
+    life?: BuildingSpec['life']
     /** Corbelled: the upper wall's ends, and whether it returns to the wall line at either end. */
     out?: [Pt, Pt, boolean, boolean]
   }[] = []
@@ -798,15 +866,33 @@ export function addBuilding(spec: BuildingSpec, owner: number, walls: MeshData, 
         const zb = tops[j]
         if (placed.party[ri][i]) {
           if (L > 3.5 && Math.abs(za - zb) < 0.05) chimneyEdges.push({ mid, inward: [-n[0], -n[1]], along: [(b[0] - a[0]) / L, (b[1] - a[1]) / L], L })
-          const [p1, p2] = neighbours?.around ? partyNeighbours(neighbours.around(probePoint(a, b), owner), spec.life) : [0, 0]
-          wallQuad(own, owner, a, b, za, zb, L, n, 1, [...bv], spec.life, [PART.wall, sid * 64, p1, p2])
+          const around = neighbours?.around?.(probePoint(a, b), owner) ?? []
+          const [p1, p2] = neighbours?.around ? partyNeighbours(around, spec.life) : [0, 0]
+          // A neighbour built after this house: until it stands the wall faces open ground, and has its windows.
+          const from = ordinary && corbel === 0 ? openUntil(around, spec.life) : null
+          const [l0, l1, l2, l3] = spec.life
+          wallQuad(own, owner, a, b, za, zb, L, n, 1, [...bv], from === null ? spec.life : [from, l1, l2, l3], [PART.wall, sid * 64, p1, p2])
+          if (from === null) continue
+          edgeOf.push(i)
+          facades.push({ a, b, L, n, za, zb, ri, idx: wallCount++ % 64, eave: placed.eave, u0: 0, run: L, life: [l0, from, l2, l3] })
           continue
         }
         edgeOf.push(i)
-        facades.push({ a, b, L, n, za, zb, ri, idx: wallCount++ % 64, eave: placed.eave })
+        facades.push({ a, b, L, n, za, zb, ri, idx: wallCount++ % 64, eave: placed.eave, u0: 0, run: L })
         eaveEdge[i] = ri === 0 && L > 1 && Math.abs(za - placed.eave) < 0.05 && Math.abs(zb - placed.eave) < 0.05
       }
-      if (corbel > 0 && ri === 0 && placed.eave > floorLayout(spec.style, placed.eave, floorH).ground + 1.5) {
+      const corbelled = corbel > 0 && ri === 0 && placed.eave > floorLayout(spec.style, placed.eave, floorH).ground + 1.5
+      if (!corbelled && ordinary) {
+        // Short walls that run on, nearly straight, along a curved or broken street front: one wall, so its bays run on.
+        wallRuns(ring, edgeOf).forEach((r, k) => {
+          const f = facades[first + k]
+          f.u0 = r.u0
+          f.run = r.run
+          f.head = facades[first + r.head]
+          f.idx = facades[first + r.head].idx
+        })
+      }
+      if (corbelled) {
         const out = ring.map((_, i) => edgeOf.includes(i))
         const { start, end } = stripOffsets(ring, out)
         const n = ring.length
@@ -838,22 +924,25 @@ export function addBuilding(spec: BuildingSpec, owner: number, walls: MeshData, 
   }
 
   // The carriage door goes on the longest street facade of a large building.
-  const street = facades.filter((f) => f.ri === 0)
-  const longest = street.reduce<(typeof facades)[number] | undefined>((m, f) => (!m || f.L > m.L ? f : m), undefined)
+  const street = facades.filter((f) => f.ri === 0 && (f.head ?? f) === f)
+  const longest = street.reduce<(typeof facades)[number] | undefined>((m, f) => (!m || f.run > m.run ? f : m), undefined)
   const wantsCochere =
     ordinary &&
     longest !== undefined &&
-    ((spec.style === STYLE.haussmann && longest.L >= 8) || (spec.style === STYLE.old && longest.L >= 13 && spec.height >= 14 && ihash(sid, 0, 51) < 0.6))
+    ((spec.style === STYLE.haussmann && longest.run >= 8) || (spec.style === STYLE.old && longest.run >= 13 && spec.height >= 14 && ihash(sid, 0, 51) < 0.6))
+  const layouts = new Map<object, ReturnType<typeof groundLayout>>()
   // Some houses demolished in the 1860s still showed their timber frames.
   const timber = spec.style === STYLE.old && spec.life[1] <= 1870 && ihash(sid, 0, 50) < 0.1
   for (const f of facades) {
     const fb = [spec.style, spec.seed, f.eave, floorH]
-    if (!ordinary || f.L < 1.6) {
-      wallQuad(own, owner, f.a, f.b, f.za, f.zb, f.L, f.n, 0, fb, spec.life, [PART.wall, sid * 64 + f.idx, 0, 0])
+    if (!ordinary || f.run < 1.6) {
+      wallQuad(own, owner, f.a, f.b, f.za, f.zb, f.run, f.n, 0, fb, f.life ?? spec.life, [PART.wall, sid * 64 + f.idx, 0, 0], 0, f.u0, f.L)
       continue
     }
     const courtyard = f.ri > 0
-    const layout = groundLayout(spec.style, spec.seed, sid, f.idx, f.L, { courtyard, cochere: wantsCochere && f === longest })
+    const head = f.head ?? f
+    const layout = layouts.get(head) ?? groundLayout(spec.style, spec.seed, sid, f.idx, f.run, { courtyard, cochere: wantsCochere && head === longest })
+    layouts.set(head, layout)
     const w = layout.cochere + 1 + (courtyard ? FACADE.courtyard : 0) + (timber ? FACADE.timber : 0)
     const wc = [PART.wall, sid * 64 + f.idx, packCodes(layout.codes), w]
     if (f.out) {
@@ -889,8 +978,8 @@ export function addBuilding(spec: BuildingSpec, owner: number, walls: MeshData, 
       const t: [number, number, number] = [(f.b[0] - f.a[0]) / f.L, (f.b[1] - f.a[1]) / f.L, 0]
       if (capA) wallQuad(own, owner, f.a, A, f.za, f.za, corbel, [-t[0], -t[1], 0], 1, fb, spec.life, [PART.wall, sid * 64, 0, 0], g)
       if (capB) wallQuad(own, owner, B, f.b, f.zb, f.zb, corbel, t, 1, fb, spec.life, [PART.wall, sid * 64, 0, 0], g)
-    } else wallQuad(own, owner, f.a, f.b, f.za, f.zb, f.L, f.n, 0, fb, spec.life, wc)
-    if (!courtyard) addShopfronts(details, { owner, b: fb, life: spec.life, id: sid * 64 + f.idx }, f.a, f.b, spec.style, sid, f.idx, layout, floorLayout(spec.style, f.eave, floorH).ground, spec.life, spec.shops)
+    } else wallQuad(own, owner, f.a, f.b, f.za, f.zb, f.run, f.n, 0, fb, f.life ?? spec.life, wc, 0, f.u0, f.L)
+    if (!courtyard) addShopfronts(details, { owner, b: fb, life: f.life ?? spec.life, id: sid * 64 + f.idx }, f.a, f.b, spec.style, sid, f.idx, layout, floorLayout(spec.style, f.eave, floorH).ground, f.life ?? spec.life, f.life ? undefined : spec.shops, [f.u0, f.L])
   }
 
   // Cornices, string courses and balconies along the street sides.
@@ -918,8 +1007,8 @@ export function addBuilding(spec: BuildingSpec, owner: number, walls: MeshData, 
   }
 }
 
-/** A wall from a to b, from z0 up to its tops at each end. */
-function wallQuad(walls: MeshData, owner: number, a: Pt, b: Pt, za: number, zb: number, L: number, n: [number, number, number], party: number, bv: number[], life: BuildingSpec['life'], c: number[], z0 = 0) {
+/** A wall from a to b, from z0 up to its tops at each end; u runs from u0 to u0 + len along it, in a run L long. */
+function wallQuad(walls: MeshData, owner: number, a: Pt, b: Pt, za: number, zb: number, L: number, n: [number, number, number], party: number, bv: number[], life: BuildingSpec['life'], c: number[], z0 = 0, u0 = 0, len = L) {
   walls.quad(
     [
       [a[0], a[1], z0],
@@ -929,10 +1018,10 @@ function wallQuad(walls: MeshData, owner: number, a: Pt, b: Pt, za: number, zb: 
     ],
     n,
     [
-      [0, z0, L, party],
-      [L, z0, L, party],
-      [L, zb, L, party],
-      [0, za, L, party]
+      [u0, z0, L, party],
+      [u0 + len, z0, L, party],
+      [u0 + len, zb, L, party],
+      [u0, za, L, party]
     ],
     bv,
     life,
