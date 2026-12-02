@@ -806,15 +806,17 @@ export function partyNeighbours(list: { height: number; life: BuildingSpec['life
 /**
  * Walls, roof, chimneys and relief of one building. Ordinary buildings
  * (old, Haussmann, modern) put their walls in `out.facades` and their relief
- * (cornices, balconies, shopfronts, awnings, signs) in `out.details` when
- * given, so each is drawn by a shader of its own; in `walls` otherwise.
+ * (cornices, balconies, shopfronts, awnings, signs) in `out.details` and
+ * their blind party walls in `out.party` when given, so each is drawn by a
+ * shader of its own; in `walls` otherwise.
  */
-export function addBuilding(spec: BuildingSpec, owner: number, walls: MeshData, roofs: MeshData, neighbours?: Neighbours, out: { facades?: MeshData; details?: MeshData } = {}) {
+export function addBuilding(spec: BuildingSpec, owner: number, walls: MeshData, roofs: MeshData, neighbours?: Neighbours, out: { facades?: MeshData; details?: MeshData; party?: MeshData } = {}) {
   const [, floorH] = storeys(spec.style, spec.seed)
   const sid = sidOf(spec.seed)
   const ordinary = ORDINARY(spec.style)
   const details = out.details ?? walls
   const own = ordinary ? (out.facades ?? walls) : walls
+  const blind = ordinary ? (out.party ?? own) : walls
   const probePoint = (a: Pt, b: Pt): Pt => {
     const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1
     return [(a[0] + b[0]) / 2 + ((b[1] - a[1]) / L) * 0.8, (a[1] + b[1]) / 2 - ((b[0] - a[0]) / L) * 0.8]
@@ -873,7 +875,7 @@ export function addBuilding(spec: BuildingSpec, owner: number, walls: MeshData, 
           // An old house whose neighbour is built after it: until the neighbour stands the wall faces open ground, and has its windows.
           const from = spec.style === STYLE.old && corbel === 0 ? openUntil(around, spec.life) : null
           const [l0, l1, l2, l3] = spec.life
-          wallQuad(own, owner, a, b, za, zb, L, n, 1, [...bv], from === null ? spec.life : [from, l1, l2, l3], [PART.wall, sid * 64, p1, p2])
+          wallQuad(blind, owner, a, b, za, zb, L, n, 1, [...bv], from === null ? spec.life : [from, l1, l2, l3], [PART.wall, sid * 64, p1, p2])
           if (from === null) continue
           edgeOf.push(i)
           // Numbered after the house's own facades (below), so theirs, which seed their shops and signs, stay as they were.
@@ -988,8 +990,8 @@ export function addBuilding(spec: BuildingSpec, owner: number, walls: MeshData, 
       face(roofs, owner, [[f.a[0], f.a[1], f.za + 0.03], [f.b[0], f.b[1], f.zb + 0.03], [B[0], B[1], f.zb + 0.03]], [[0, 0, f.L, 1], [f.L, 0, f.L, 1], [f.L, 1, f.L, 1]], [spec.roofMaterial, FACE.slope, spec.style, spec.seed], spec.life)
       face(roofs, owner, [[f.a[0], f.a[1], f.za + 0.03], [B[0], B[1], f.zb + 0.03], [A[0], A[1], f.za + 0.03]], [[0, 0, f.L, 1], [f.L, 1, f.L, 1], [0, 1, f.L, 1]], [spec.roofMaterial, FACE.slope, spec.style, spec.seed], spec.life)
       const t: [number, number, number] = [(f.b[0] - f.a[0]) / f.L, (f.b[1] - f.a[1]) / f.L, 0]
-      if (capA) wallQuad(own, owner, f.a, A, f.za, f.za, corbel, [-t[0], -t[1], 0], 1, fb, spec.life, [PART.wall, sid * 64, 0, 0], g)
-      if (capB) wallQuad(own, owner, B, f.b, f.zb, f.zb, corbel, t, 1, fb, spec.life, [PART.wall, sid * 64, 0, 0], g)
+      if (capA) wallQuad(blind, owner, f.a, A, f.za, f.za, corbel, [-t[0], -t[1], 0], 1, fb, spec.life, [PART.wall, sid * 64, 0, 0], g)
+      if (capB) wallQuad(blind, owner, B, f.b, f.zb, f.zb, corbel, t, 1, fb, spec.life, [PART.wall, sid * 64, 0, 0], g)
     } else wallQuad(own, owner, f.a, f.b, f.za, f.zb, f.run, f.n, 0, fb, f.life ?? spec.life, wc, 0, f.u0, f.L)
     if (!courtyard) addShopfronts(details, { owner, b: fb, life: f.life ?? spec.life, id: sid * 64 + f.idx }, f.a, f.b, spec.style, sid, f.idx, layout, floorLayout(spec.style, f.eave, floorH).ground, f.life ?? spec.life, f.life ? undefined : spec.shops, f.head ? [f.u0, f.L] : undefined)
   }
@@ -1162,11 +1164,12 @@ export function coexist(a: BuildingSpec['life'], b: BuildingSpec['life']): boole
 /**
  * Build every building into meshes, with party walls found among neighbours:
  * walls of landmarks and monuments, facades of ordinary buildings, their
- * relief, and roofs.
+ * blind party walls, their relief, and roofs.
  */
-export function buildCity(specs: BuildingSpec[]): { walls: MeshData; facades: MeshData; details: MeshData; roofs: MeshData } {
+export function buildCity(specs: BuildingSpec[]): { walls: MeshData; facades: MeshData; party: MeshData; details: MeshData; roofs: MeshData } {
   const walls = new MeshData()
   const facades = new MeshData()
+  const party = new MeshData()
   const roofs = new MeshData()
   const details = new MeshData()
   const grid = new GridIndex()
@@ -1188,8 +1191,8 @@ export function buildCity(specs: BuildingSpec[]): { walls: MeshData; facades: Me
       return out
     }
   }
-  specs.forEach((s, i) => addBuilding(s, i, walls, roofs, neighbours, { facades, details }))
-  return { walls, facades, details, roofs }
+  specs.forEach((s, i) => addBuilding(s, i, walls, roofs, neighbours, { facades, details, party }))
+  return { walls, facades, party, details, roofs }
 }
 
 /* ------------------------------------------------------------- the river */

@@ -84,7 +84,7 @@ describe('dressFamily', () => {
   it('gives each house shader a dressed variant, checked by the compile check', () => {
     expect(dressedVariant('void main() {}')).toBe('#define DRESSED\nvoid main() {}')
     const names = DRESS_SHADERS.map((s) => s.name)
-    for (const n of ['dress-walls', 'dress-walls-institutions', 'dress-facades', 'dress-details', 'dress-stone']) expect(names).toContain(n)
+    for (const n of ['dress-walls', 'dress-walls-institutions', 'dress-facades', 'dress-party', 'dress-details', 'dress-stone']) expect(names).toContain(n)
     for (const s of DRESS_SHADERS) expect(s.fragmentShader).toMatch(/^#define (DRESSED|DRESS_)/)
   })
   it('leaves water, props and late unnamed meshes as they are; the pavement takes the ground', () => {
