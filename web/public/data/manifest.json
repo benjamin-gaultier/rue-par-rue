@@ -71,39 +71,40 @@
     "area": "Île de la Cité",
     "standing": 1606,
     "later": 813,
-    "reconstructed": 3536,
-    "traced": 114,
-    "atlas": 2204,
+    "reconstructed": 3533,
+    "traced": 120,
+    "atlas": 2198,
     "lots": {
-      "atlas": 170,
-      "doors": 118,
-      "one door": 258,
+      "atlas": 169,
+      "doors": 116,
+      "one door": 257,
       "rule": 57
     },
     "license": "Vasserot parcels and block atlas buildings: ODbL (ALPAGE). APUR buildings: ODbL.",
-    "updated_at": "2026-12-02T08:57:49Z"
+    "updated_at": "2026-12-02T13:36:53Z"
   },
   "traced_cite": {
     "area": "cite",
     "no parcel match": 41,
     "no drawing found": 0,
-    "poor fit": 69,
-    "traced": 144,
+    "poor fit": 63,
+    "traced": 150,
     "image missing": 0,
     "wrong scale": 9,
-    "turned": 6,
+    "turned": 5,
     "turned back": 6,
     "ink read in part": 0,
-    "open yard": 18,
+    "open yard": 24,
     "own scale": 1,
     "scan of another house": 1,
     "thin lines": 6,
     "grey wash": 8,
+    "grey walls": 6,
     "half turned": 32,
-    "pale rooms": 84,
+    "pale rooms": 90,
     "whole drawing": 10,
     "file": "3d/vasserot-traced-cite.geojson",
-    "updated_at": "2026-12-02T08:54:17Z"
+    "updated_at": "2026-12-02T13:34:45Z"
   },
   "thumbs_cite": {
     "area": "cite",
@@ -171,7 +172,7 @@
     "file": "3d/landmarks-cite.json",
     "buildings": 52,
     "parts": 15,
-    "updated_at": "2026-11-29T19:03:52Z"
+    "updated_at": "2026-12-02T13:40:09Z"
   },
   "vehicles_cite": {
     "area": "cite",
@@ -232,14 +233,14 @@
     "entries": 10336,
     "listings": 4766,
     "shops": 1211,
-    "buildings": 1784,
+    "buildings": 1783,
     "placed_by": {
       "vasserot": 5911,
       "jacoubet": 681
     },
     "model": "cite-1836.geojson",
     "source": "SoDUCo, Annuaires historiques parisiens 1798-1914 (Nakala, Licence Ouverte / Etalab 2.0), from Bottin's Almanach du commerce (BnF Gallica)",
-    "updated_at": "2026-12-02T08:57:51Z"
+    "updated_at": "2026-12-02T13:40:11Z"
   },
   "scenes": {
     "count": 2,
