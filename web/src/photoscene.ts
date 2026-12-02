@@ -108,6 +108,7 @@ const FAMILY_OF: Record<string, DressFamily | 'house'> = {
   lawns: 'lawn',
   walls: 'house',
   facades: 'house',
+  party: 'house',
   details: 'house',
   'walls-institutions': 'house',
   'walls-landmarks': 'stone',
@@ -403,6 +404,7 @@ const HOUSE_SHADERS: [string, string, string[]][] = [
   ['walls', S.wallFragment, []],
   ['walls-institutions', S.wallFragment, ['WALL_INSTITUTIONS']],
   ['facades', S.facadeFragment, []],
+  ['party', S.partyFragment, []],
   ['details', S.detailFragment, []]
 ]
 

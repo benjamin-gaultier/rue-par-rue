@@ -109,19 +109,23 @@ describe('buildings', () => {
     const a = spec([normalisePoly([rect(0, 0, 10, 10)])!])
     const b = spec([normalisePoly([rect(10.3, 0, 20, 10)])!])
     const party = (m: MeshData) => corners(m).filter((v) => m.a[v * 4 + 3] === 1).length / 2
-    expect(party(buildCity([a, b]).facades)).toBe(2)
+    // In a mesh of their own, so the facade shader does not carry them.
+    expect(party(buildCity([a, b]).party)).toBe(2)
+    expect(party(buildCity([a, b]).facades)).toBe(0)
     const later = { ...b, life: [1900, 1e4, 0, 0] as [number, number, number, number] }
     const gone = { ...a, life: [-1e4, 1860, 0, 0] as [number, number, number, number] }
-    expect(party(buildCity([gone, later]).facades)).toBe(0)
+    expect(party(buildCity([gone, later]).party)).toBe(0)
   })
 
   it('opens a party wall until its neighbour is built', () => {
     const a = spec([normalisePoly([rect(0, 0, 10, 10)])!])
     const b = spec([normalisePoly([rect(10.3, 0, 20, 10)])!], { life: [1851, 1e4, 0, 0] })
-    const { facades } = buildCity([a, b])
-    // a_a.w is 1 on party walls; the life (a_l) says in which years each is shown.
-    const walls = (year: number, party: number) =>
-      corners(facades).filter((v) => facades.a[v * 4 + 3] === party && facades.c[v * 4] === 0 && aliveIn(facades.life.slice(v * 4, v * 4 + 4) as [number, number, number, number], year) && facades.normal[v * 3] > 0.9 && facades.position[v * 3] < 10.1).length
+    const city = buildCity([a, b])
+    // a_a.w is 1 on party walls, which go to their own mesh; the life (a_l) says in which years each is shown.
+    const walls = (year: number, party: number) => {
+      const m = party ? city.party : city.facades
+      return corners(m).filter((v) => m.a[v * 4 + 3] === party && m.c[v * 4] === 0 && aliveIn(m.life.slice(v * 4, v * 4 + 4) as [number, number, number, number], year) && m.normal[v * 3] > 0.9 && m.position[v * 3] < 10.1).length
+    }
     expect(walls(1836, 1)).toBe(0)
     expect(walls(1836, 0)).toBeGreaterThan(0)
     expect(walls(1900, 1)).toBeGreaterThan(0)

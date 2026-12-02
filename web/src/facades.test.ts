@@ -238,7 +238,7 @@ describe('mansards between neighbours', () => {
     const city = buildCity([a, b])
     // Party walls rise to the top of the mansard (18 + 3 m).
     let partyTop = 0
-    for (let v = 0; v < city.facades.position.length / 3; v++) if (city.facades.a[v * 4 + 3] === 1) partyTop = Math.max(partyTop, city.facades.position[v * 3 + 2])
+    for (let v = 0; v < city.party.position.length / 3; v++) if (city.party.a[v * 4 + 3] === 1) partyTop = Math.max(partyTop, city.party.position[v * 3 + 2])
     expect(partyTop).toBeCloseTo(21)
     const kinds = new Set(city.roofs.b.filter((_, i) => i % 4 === 1))
     expect(kinds.has(FACE.dormer)).toBe(true)
