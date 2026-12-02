@@ -1142,28 +1142,29 @@ float scar(float u, float z, float L, float h, float roofZ, int bid, uint hW, fl
 }
 
 #ifdef WALL_WAITING
+float seam(float x, float p, float a) { return 1.0 - smoothstep(0.01, 0.03 + a, (0.5 - abs(fract(x / p) - 0.5)) * p); }
 vec3 waiting(vec3 col, float u, float z, float L, float eave, vec2 aa, float detail) {
   float grey = dot(col, vec3(0.3, 0.4, 0.3));
   float wz = z + 0.08 * noise(vec2(u * 2.3, z));
   float c = floor(wz / 0.24);
-  float w = 0.3 + 0.4 * hash(vec2(c, 7.0));
-  float bx = (u + 0.37 * c + 0.1 * noise(vec2(u, z * 3.1))) / w;
-  float joint = max(1.0 - smoothstep(0.01, 0.03 + aa.y, (0.5 - abs(fract(wz / 0.24) - 0.5)) * 0.24), 1.0 - smoothstep(0.01, 0.03 + aa.x, (0.5 - abs(fract(bx) - 0.5)) * w));
+  float w = 0.3 + 0.4 * hash(vec2(c, 7));
+  float bu = u + 0.37 * c + 0.1 * noise(vec2(u, z * 3.1));
+  float joint = max(seam(wz, 0.24, aa.y), seam(bu, w, aa.x));
   float bare = smoothstep(0.86, 0.9, noise(vec2(u * 0.4, z * 0.55) + 5.0) + 0.2 * noise(vec2(u, z) * 1.3)) * detail;
-  col = mix(col, vec3(grey) * vec3(0.9, 0.85, 0.76) * (0.65 + 0.45 * hash(vec2(floor(bx), c))) * (1.0 - 0.2 * joint), bare);
+  col = mix(col, grey * vec3(0.9, 0.85, 0.76) * (0.65 + 0.45 * hash(vec2(floor(bu / w), c))) * (1.0 - 0.2 * joint), bare);
   float e = min(u, L - u);
   float k = floor(z / 0.36);
   float reach = mod(k, 2.0) < 0.5 ? 0.8 : 0.4;
-  float stone = (1.0 - smoothstep(reach - aa.x, reach + aa.x, e)) * step(z, eave - 0.3);
-  float seam = 1.0 - smoothstep(0.01, 0.03 + aa.y, (0.5 - abs(fract(z / 0.36) - 0.5)) * 0.36);
-  vec3 cut = vec3(grey) * vec3(1.32, 1.27, 1.16) * (0.9 + 0.18 * hash(vec2(k, step(u, 0.5 * L))));
-  col = mix(col, cut * (1.0 - 0.45 * seam), stone);
-  col *= 1.0 - 0.35 * (1.0 - smoothstep(0.0, 0.08 + aa.x, e - reach)) * step(reach, e) * step(z, eave - 0.3);
+  float top = step(z, eave - 0.3);
+  float stone = (1.0 - smoothstep(reach - aa.x, reach + aa.x, e)) * top;
+  vec3 cut = grey * vec3(1.32, 1.27, 1.16) * (0.9 + 0.18 * hash(vec2(k, step(u + u, L))));
+  col = mix(col, cut * (1.0 - 0.45 * seam(z, 0.36, aa.y)), stone);
+  col *= 1.0 - 0.35 * (1.0 - smoothstep(0.0, 0.08 + aa.x, e - reach)) * step(reach, e) * top;
   float r = hash(floor(vec2(u / 1.7 + 0.35, z / 1.5)));
   vec2 h = vec2(fract(u / 1.7 + 0.35) * 1.7 - 0.9 * r, fract(z / 1.5) * 1.5 - 0.2 * r);
-  col *= 1.0 - 0.7 * rect(h, vec2(0.0, 0.0), vec2(0.16, 0.18), aa) * step(0.35, r) * step(0.9, e) * step(2.0, z) * step(z, eave - 0.8) * detail;
+  col *= 1.0 - 0.7 * rect(h, vec2(0), vec2(0.16, 0.18), aa) * step(0.35, r) * step(0.9, e) * step(2.0, z) * step(z, eave - 0.8) * detail;
   col *= 1.0 - 0.24 * noise(vec2(u * 1.6, z * 0.07)) * smoothstep(0.3 * eave, eave, z);
-  col *= mix(0.7, 1.0, smoothstep(0.7, 1.3, z - 0.3 * noise(vec2(u * 0.9, 1.0))));
+  col *= 0.7 + 0.3 * smoothstep(0.7, 1.3, z - 0.3 * noise(vec2(u * 0.9, 1)));
   return col;
 }
 #endif
