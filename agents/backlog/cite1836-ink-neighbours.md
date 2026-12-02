@@ -1,7 +1,8 @@
 ---
 stream: cite1836
 priority: 3
-status: open
+status: done
+done: 2026-12-02, PR #73 — none of these sheets draws its neighbours: each draws one house whose walls windows and doors break into clusters, and the largest was one strip (the facade written on each matches the whole drawing). Read whole, all nine are traced and rue de Perpignan n°1 too: 134 → 144 traced, none lost or changed, median IoU 0.83 → 0.85; yards of ink sheets in cite1836-ink-yards
 added: 2026-11-29
 needs: [cite1836-ink-read-in-part]
 ---
