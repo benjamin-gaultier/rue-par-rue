@@ -1097,11 +1097,12 @@ void main() {
  * is drawn by rule.
  *
  * Its WALL_WAITING variant draws the walls built to wait for a neighbour
- * (citygen.ts waitsForNeighbour), until the neighbour comes (`waiting`):
+ * (citygen.ts waitsForNeighbour), until the neighbour comes, in the old
+ * streets' years before 1870 (`waiting`):
  * rough render on rubble, bare in patches; toothing stones up each end, long
  * and short by turns, left for the next house to bond into, each casting a
- * little shadow; the scaffold's putlog holes in rows every 1.5 m, clear of
- * the toothing; rain streaks from the coping; a plinth splashed from the
+ * little shadow; the scaffold's putlog holes in rows every 1.5 m, uneven and some
+ * filled, clear of the toothing; rain streaks from the coping; a plinth splashed from the
  * street. Drawn by rule: only the neighbour's date comes from the data.
  */
 export const partyFragment = /* glsl */ `
@@ -1143,12 +1144,13 @@ float scar(float u, float z, float L, float h, float roofZ, int bid, uint hW, fl
 #ifdef WALL_WAITING
 vec3 waiting(vec3 col, float u, float z, float L, float eave, vec2 aa, float detail) {
   float grey = dot(col, vec3(0.3, 0.4, 0.3));
-  float c = floor(z / 0.24);
+  float wz = z + 0.08 * noise(vec2(u * 2.3, z));
+  float c = floor(wz / 0.24);
   float w = 0.3 + 0.4 * hash(vec2(c, 7.0));
-  float bx = (u + 0.37 * c) / w;
-  float joint = max(1.0 - smoothstep(0.01, 0.03 + aa.y, (0.5 - abs(fract(z / 0.24) - 0.5)) * 0.24), 1.0 - smoothstep(0.01, 0.03 + aa.x, (0.5 - abs(fract(bx) - 0.5)) * w));
+  float bx = (u + 0.37 * c + 0.1 * noise(vec2(u, z * 3.1))) / w;
+  float joint = max(1.0 - smoothstep(0.01, 0.03 + aa.y, (0.5 - abs(fract(wz / 0.24) - 0.5)) * 0.24), 1.0 - smoothstep(0.01, 0.03 + aa.x, (0.5 - abs(fract(bx) - 0.5)) * w));
   float bare = smoothstep(0.86, 0.9, noise(vec2(u * 0.4, z * 0.55) + 5.0) + 0.2 * noise(vec2(u, z) * 1.3)) * detail;
-  col = mix(col, vec3(grey) * vec3(0.9, 0.85, 0.76) * (0.75 + 0.3 * hash(vec2(floor(bx), c))) * (1.0 - 0.3 * joint), bare);
+  col = mix(col, vec3(grey) * vec3(0.9, 0.85, 0.76) * (0.65 + 0.45 * hash(vec2(floor(bx), c))) * (1.0 - 0.2 * joint), bare);
   float e = min(u, L - u);
   float k = floor(z / 0.36);
   float reach = mod(k, 2.0) < 0.5 ? 0.8 : 0.4;
@@ -1157,8 +1159,9 @@ vec3 waiting(vec3 col, float u, float z, float L, float eave, vec2 aa, float det
   vec3 cut = vec3(grey) * vec3(1.32, 1.27, 1.16) * (0.9 + 0.18 * hash(vec2(k, step(u, 0.5 * L))));
   col = mix(col, cut * (1.0 - 0.45 * seam), stone);
   col *= 1.0 - 0.35 * (1.0 - smoothstep(0.0, 0.08 + aa.x, e - reach)) * step(reach, e) * step(z, eave - 0.3);
-  vec2 h = vec2(fract(u / 1.7 + 0.35) * 1.7, fract(z / 1.5) * 1.5);
-  col *= 1.0 - 0.7 * rect(h, vec2(0.0, 0.0), vec2(0.16, 0.18), aa) * step(0.9, e) * step(2.0, z) * step(z, eave - 0.8) * detail;
+  float r = hash(floor(vec2(u / 1.7 + 0.35, z / 1.5)));
+  vec2 h = vec2(fract(u / 1.7 + 0.35) * 1.7 - 0.9 * r, fract(z / 1.5) * 1.5 - 0.2 * r);
+  col *= 1.0 - 0.7 * rect(h, vec2(0.0, 0.0), vec2(0.16, 0.18), aa) * step(0.35, r) * step(0.9, e) * step(2.0, z) * step(z, eave - 0.8) * detail;
   col *= 1.0 - 0.24 * noise(vec2(u * 1.6, z * 0.07)) * smoothstep(0.3 * eave, eave, z);
   col *= mix(0.7, 1.0, smoothstep(0.7, 1.3, z - 0.3 * noise(vec2(u * 0.9, 1.0))));
   return col;
@@ -1204,7 +1207,7 @@ void main() {
     col *= 1.0 - (0.3 + 0.25 * rag) * fresh * detail * flues;
   }
 #ifdef WALL_WAITING
-  if (u_year < from2) col = waiting(col, u, z, L, eave, aa, detail);
+  if (u_year < min(from2, 1870.0)) col = waiting(col, u, z, L, eave, aa, detail);
 #endif
   // Painted advertisements on high blind walls, about 1880–1960, fading after.
   int ak = int(L * 10.0) + int(eave * 7.0);
