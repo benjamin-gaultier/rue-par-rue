@@ -209,6 +209,49 @@ def test_segment_refuses_a_grey_reading_of_walls_alone(tmp_path):
     assert vp.segment(_sheet(tmp_path, draw), grey=True) is None
 
 
+def test_segment_walled_takes_in_the_white_stair_hall_and_yard(tmp_path):
+    def draw(cv2, img):
+        # Rooms washed grey (rue du Cloître-Notre-Dame n°4, 1851); to their left
+        # a white stair hall and a yard closed by thin walls.
+        cv2.rectangle(img, (300, 300), (500, 600), (160, 160, 160), -1)
+        cv2.rectangle(img, (300, 300), (500, 600), (30, 30, 30), 7)
+        cv2.rectangle(img, (180, 300), (300, 600), (60, 60, 60), 1)
+        cv2.line(img, (180, 450), (300, 450), (60, 60, 60), 1)
+        # The street's name under the drawing, not touching it.
+        cv2.putText(img, "Cloitre", (300, 660), cv2.FONT_HERSHEY_SIMPLEX, 1, (40, 40, 40), 2)
+
+    path = _sheet(tmp_path, draw)
+    prop, built, _, walls_only, how = vp.segment(path, grey=True)
+    assert prop[450, 240] == 0  # the grey reading leaves the white rooms out
+    prop, built, _, walls_only, how = vp.segment(path, grey=True, walled=True)
+    assert how == vp.SEGMENT_GREY and not walls_only
+    ys, xs = (prop > 0).nonzero()
+    assert abs(xs.min() - 180) < 8 and abs(xs.max() - 503) < 8
+    assert abs(ys.min() - 297) < 8 and abs(ys.max() - 603) < 8  # the name stays out
+    assert prop[380, 240] and prop[520, 240]
+    assert built[450, 400] and not built[450, 240]
+
+
+def test_segment_walled_closes_a_yard_open_through_its_gateway(tmp_path):
+    def draw(cv2, img):
+        # A U of rooms washed grey around a yard (rue du Cloître-Notre-Dame n°6),
+        # the yard open to the street through a gateway 80 px wide.
+        for x0, y0, x1, y1 in ((200, 200, 600, 330), (200, 330, 330, 700), (410, 330, 600, 700)):
+            cv2.rectangle(img, (x0, y0), (x1, y1), (160, 160, 160), -1)
+            cv2.rectangle(img, (x0, y0), (x1, y1), (30, 30, 30), 5)
+
+    prop, *_ = vp.segment(_sheet(tmp_path, draw), grey=True, walled=True)
+    assert prop[500, 370] > 0  # the yard is in the property
+    assert prop[150, 400] == 0 and prop[750, 400] == 0
+
+
+def test_segment_walled_refuses_grey_walls_alone(tmp_path):
+    def draw(cv2, img):
+        cv2.rectangle(img, (200, 300), (400, 700), (150, 150, 150), 11)
+
+    assert vp.segment(_sheet(tmp_path, draw), grey=True, walled=True) is None
+
+
 def test_stray_mark():
     drawing = (100, 100, 400, 500)
     assert vp.stray_mark((120, 120, 40, 40), drawing)  # a washed corner inside the drawing
