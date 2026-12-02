@@ -125,6 +125,36 @@ def test_segment_closes_an_ink_drawing_whose_side_is_drawn_thin(tmp_path):
     assert prop[500, 600] == 0
 
 
+def test_segment_reads_whole_a_drawing_whose_walls_windows_break_up(tmp_path):
+    def draw(cv2, img):
+        # Two strips of rooms (rue de la Pelleterie n°5): the party walls and
+        # the middle wall are thick; the back wall is broken by windows drawn
+        # as thin lines, so the left strip is a cluster of its own. The street
+        # front is a dashed shop front.
+        cv2.line(img, (200, 300), (200, 700), (30, 30, 30), 11)
+        cv2.line(img, (320, 300), (320, 700), (30, 30, 30), 11)
+        cv2.line(img, (450, 300), (450, 700), (30, 30, 30), 13)
+        cv2.line(img, (320, 300), (450, 300), (30, 30, 30), 11)
+        cv2.line(img, (320, 700), (450, 700), (30, 30, 30), 11)
+        cv2.line(img, (320, 500), (450, 500), (30, 30, 30), 11)
+        cv2.line(img, (200, 300), (320, 300), (30, 30, 30), 2)  # windows: thin
+        cv2.line(img, (200, 306), (320, 306), (30, 30, 30), 2)
+        for x in range(200, 320, 16):  # the shop front: dashes
+            cv2.line(img, (x, 700), (x + 9, 700), (30, 30, 30), 2)
+        cv2.putText(img, "x", (440, 230), cv2.FONT_HERSHEY_SIMPLEX, 1.5, (30, 30, 30), 7)  # a thick mark above
+
+    path = _sheet(tmp_path, draw)
+    prop, *_ = vp.segment(path)
+    assert prop[500, 260] == 0  # one strip only
+    prop, built, _, walls_only, how = vp.segment(path, whole=True)
+    assert how == vp.SEGMENT_INK and walls_only
+    ys, xs = (prop > 0).nonzero()
+    assert abs(xs.min() - 195) < 8 and abs(xs.max() - 456) < 8
+    assert abs(ys.min() - 295) < 8 and abs(ys.max() - 705) < 8
+    assert prop[500, 260] > 0 and prop[690, 260] > 0  # the left strip, up to its shop front
+    assert prop[215, 450] == 0  # the mark stays out
+
+
 def test_segment_keeps_the_pink_wash_when_the_building_is_washed(tmp_path):
     def draw(cv2, img):
         cv2.rectangle(img, (200, 300), (400, 700), (150, 140, 235), -1)  # washed rooms

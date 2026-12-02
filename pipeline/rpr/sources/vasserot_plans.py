@@ -507,6 +507,15 @@ OPEN_SHARE = 0.6
 # The thin lines that may close it are looked for in the drawing's box grown by
 # this share of its size (`thin_lines`).
 THIN_BOX_GROW = 0.03
+# A drawing's walls are often broken into several clusters by its windows,
+# doors and shop fronts, joined only by thin lines. `drawing_walls` joins the
+# clusters that the sheet's dark ink, grown by WHOLE_JOIN px, links to the
+# largest one, and keeps those with at least WHOLE_MIN_SHARE of its wall ink:
+# the pieces of handwriting written over a drawing that survive `ink_walls`
+# are 0.5 % of it or less (rue Chanoinesse n°20), the walls' own pieces 1 % or
+# more.
+WHOLE_JOIN = 7
+WHOLE_MIN_SHARE = 0.01
 """A pink cluster inside an ink drawing whose box covers less than this share
 of the drawing's box is a stray mark or a single washed room, not the
 building: the sheet is read from its walls. (On the Cité the fragments cover
@@ -658,6 +667,31 @@ def thin_lines(walls, dark, box):
     return (joined & (both > 0)).astype(np.uint8) * 255
 
 
+def drawing_walls(walls, dark, seed):
+    """All the wall clusters of the drawing whose largest cluster is `seed`.
+
+    `seed` is `biggest_cluster(walls, 25)`. Returns (mask, (x, y, w, h)) of the
+    walls kept. On rue de la Pelleterie n°5 to n°13 the windows and doors cut
+    each house's walls into three to five clusters, and the largest is one
+    strip of the house; the façade width written on each sheet is that of
+    the drawing read whole (n°5: 6.80 m written, 6.9 m drawn).
+    """
+    import cv2
+    import numpy as np
+
+    linked = cv2.dilate(cv2.bitwise_or(walls, dark), np.ones((WHOLE_JOIN, WHOLE_JOIN), np.uint8))
+    _, labels = cv2.connectedComponents(linked, 8)
+    ids = [i for i in np.unique(labels[seed[0] > 0]) if i]
+    joined = (np.isin(labels, ids) & (walls > 0)).astype(np.uint8) * 255
+    n, parts = cv2.connectedComponents(cv2.dilate(joined, np.ones((25, 25), np.uint8)), 8)
+    keep = np.zeros_like(joined)
+    for i in range(1, n):
+        part = (parts == i) & (joined > 0)
+        if part.sum() >= WHOLE_MIN_SHARE * seed[2]:
+            keep[part] = 255
+    return keep, tuple(int(v) for v in cv2.boundingRect(keep))
+
+
 def walled_area(walls, dark=None, box=None):
     """The area a wall drawing encloses: walls closed over door gaps, filled.
 
@@ -682,7 +716,7 @@ def walled_area(walls, dark=None, box=None):
     return filled
 
 
-def segment(path: Path, thin: bool = False, grey: bool = False):
+def segment(path: Path, thin: bool = False, grey: bool = False, whole: bool = False):
     """Return (property_mask, built_mask, bbox, walls_only, how) for a sheet, or None.
 
     Colour is measured against the sheet's own paper (Lab a* and b* minus
@@ -693,7 +727,9 @@ def segment(path: Path, thin: bool = False, grey: bool = False):
     found is missing, runs into the margin, or is a small fragment inside the
     ink drawing (INK_SHARE), the walled area is the building (`how` is
     SEGMENT_INK and `walls_only` is True). With `thin`, walls left open on a
-    side are closed by the thin lines that join them (`walled_area`).
+    side are closed by the thin lines that join them (`walled_area`). With
+    `whole`, the walls are all the clusters the drawing's ink joins to the
+    largest (`drawing_walls`), closed by their thin lines too.
 
     With `grey`, the wash looked for is grey, not pink (`grey_wash`), and the
     walls are not read: some sheets of about 1851 wash their rooms in grey
@@ -727,6 +763,17 @@ def segment(path: Path, thin: bool = False, grey: bool = False):
         found = None
     walls = ink_walls(L, paper_l)
     ink = biggest_cluster(walls, 25)
+    if not grey and ink is not None and whole:
+        dark = (L < paper_l - 60).astype(np.uint8) * 255
+        ink_mask, (x, y, w, h) = drawing_walls(walls, dark, ink)
+        # The street fronts are often drawn as dashed lines (shop fronts),
+        # which leave the rooms behind them open: all the ink inside the
+        # drawing's box goes in, and the closing of `closed_shape` bridges the
+        # dashes. Room names written inside stay inside.
+        inside = np.zeros_like(dark)
+        inside[y : y + h, x : x + w] = 255
+        walls = cv2.bitwise_or(ink_mask, cv2.bitwise_and(dark, inside))
+        ink = (walls, (x, y, w, h), ink[2])
     if not grey and ink is not None and not touches_edge(ink[1], pink.shape):
         dark = (L < paper_l - 60).astype(np.uint8) * 255 if thin else None
         enclosed = walled_area(cv2.bitwise_and(walls, ink[0]), dark, ink[1])
@@ -1387,7 +1434,7 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
 
     out_dir = CACHE / "plans"
     out_dir.mkdir(parents=True, exist_ok=True)
-    features, stats = [], {"no parcel match": 0, "no drawing found": 0, "poor fit": 0, "traced": 0, "image missing": 0, "wrong scale": 0, "turned": 0, "turned back": 0, "ink read in part": 0, "open yard": 0, "own scale": 0, "scan of another house": 0, "thin lines": 0, "grey wash": 0, "half turned": 0, "pale rooms": 0}
+    features, stats = [], {"no parcel match": 0, "no drawing found": 0, "poor fit": 0, "traced": 0, "image missing": 0, "wrong scale": 0, "turned": 0, "turned back": 0, "ink read in part": 0, "open yard": 0, "own scale": 0, "scan of another house": 0, "thin lines": 0, "grey wash": 0, "half turned": 0, "pale rooms": 0, "whole drawing": 0}
     for p in plans:
         if p.id not in matches or any(pid not in parcels for pid in matches[p.id][0]):
             stats["no parcel match"] += 1
@@ -1565,6 +1612,19 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
                     counts = retry
                     counts["thin lines"] += 1
                     feature["properties"]["thin_lines"] = True
+        if feature is None and seg[4] == SEGMENT_INK:
+            # The walls may be broken into clusters by windows and doors, and
+            # the largest one is only a strip of the house: read the drawing
+            # whole (`drawing_walls`). Tried after the others, so that no sheet
+            # they trace changes.
+            again = segment(img, whole=True)
+            if again is not None and again[4] == SEGMENT_INK and (again[0] != seg[0]).any():
+                retry = Counter()
+                feature = try_reading(again, retry)
+                if feature is not None:
+                    counts = retry
+                    counts["whole drawing"] += 1
+                    feature["properties"]["whole_drawing"] = True
         if feature is None:
             # Some sheets wash their rooms in grey, not pink: read the grey
             # wash. Tried last, so that no sheet the other readings trace
