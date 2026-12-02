@@ -10,12 +10,14 @@ import {
   normalisePoly,
   openUntil,
   orientedBox,
+  partyNeighbours,
   ROOF_MATERIAL,
   signedArea,
   STYLE,
   type BuildingSpec,
   type Poly,
   type Ring,
+  waitsForNeighbour,
   wallRuns
 } from './citygen'
 import { aliveIn, lifeOf, roofOf, seedOf, styleOf, westFront, type CityProps } from './city3d'
@@ -115,6 +117,20 @@ describe('buildings', () => {
     const later = { ...b, life: [1900, 1e4, 0, 0] as [number, number, number, number] }
     const gone = { ...a, life: [-1e4, 1860, 0, 0] as [number, number, number, number] }
     expect(party(buildCity([gone, later]).party)).toBe(0)
+  })
+
+  it('puts the party walls that wait for a later neighbour in a mesh of their own', () => {
+    const a = spec([normalisePoly([rect(0, 0, 10, 10)])!], { style: STYLE.haussmann, life: [1800, 1e4, 0, 0] })
+    const b = spec([normalisePoly([rect(10.3, 0, 20, 10)])!], { style: STYLE.haussmann, life: [1851, 1e4, 0, 0] })
+    const city = buildCity([a, b])
+    const party = (m: MeshData) => corners(m).filter((v) => m.a[v * 4 + 3] === 1).length / 2
+    // a's east wall waits for b (built after a); b's west wall had a against it from the start.
+    expect(party(city.waiting)).toBe(1)
+    expect(party(city.party)).toBe(1)
+    expect(party(buildCity([a, { ...b, life: [1800, 1e4, 0, 0] }]).waiting)).toBe(0)
+    expect(waitsForNeighbour(partyNeighbours([{ height: 15, life: [1866, 1e4, 0, 0] }], [1851, 1e4, 0, 0]))).toBe(true)
+    expect(waitsForNeighbour(partyNeighbours([{ height: 15, life: [1700, 1860, 0, 0] }], [1800, 1e4, 0, 0]))).toBe(false)
+    expect(waitsForNeighbour(partyNeighbours([], [1800, 1e4, 0, 0]))).toBe(false)
   })
 
   it('opens a party wall until its neighbour is built', () => {

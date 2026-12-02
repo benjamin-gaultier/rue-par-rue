@@ -792,6 +792,15 @@ export function openUntil(list: { life: BuildingSpec['life'] }[], life: Building
 }
 
 /**
+ * Whether a party wall waits for a neighbour: nothing stood against it when
+ * the house was built, and a neighbour comes later (partyNeighbours' packing).
+ * Such a wall gets the toothing and render of a wall built to be joined.
+ */
+export function waitsForNeighbour([p1, p2]: [number, number]): boolean {
+  return p1 === 0 && p2 % 1000 > 0 && p2 < packHeightYear(0, 2100)
+}
+
+/**
  * What a party wall knows of its neighbours, packed for the shader: the
  * height of the neighbour standing at the start and until when, then the
  * height of the latest one and from when (see packHeightYear).
@@ -807,10 +816,11 @@ export function partyNeighbours(list: { height: number; life: BuildingSpec['life
  * Walls, roof, chimneys and relief of one building. Ordinary buildings
  * (old, Haussmann, modern) put their walls in `out.facades` and their relief
  * (cornices, balconies, shopfronts, awnings, signs) in `out.details` and
- * their blind party walls in `out.party` when given, so each is drawn by a
- * shader of its own; in `walls` otherwise.
+ * their blind party walls in `out.party` when given (those that wait for a
+ * neighbour in `out.waiting`), so each is drawn by a shader of its own; in
+ * `walls` otherwise.
  */
-export function addBuilding(spec: BuildingSpec, owner: number, walls: MeshData, roofs: MeshData, neighbours?: Neighbours, out: { facades?: MeshData; details?: MeshData; party?: MeshData } = {}) {
+export function addBuilding(spec: BuildingSpec, owner: number, walls: MeshData, roofs: MeshData, neighbours?: Neighbours, out: { facades?: MeshData; details?: MeshData; party?: MeshData; waiting?: MeshData } = {}) {
   const [, floorH] = storeys(spec.style, spec.seed)
   const sid = sidOf(spec.seed)
   const ordinary = ORDINARY(spec.style)
@@ -875,7 +885,8 @@ export function addBuilding(spec: BuildingSpec, owner: number, walls: MeshData, 
           // An old house whose neighbour is built after it: until the neighbour stands the wall faces open ground, and has its windows.
           const from = spec.style === STYLE.old && corbel === 0 ? openUntil(around, spec.life) : null
           const [l0, l1, l2, l3] = spec.life
-          wallQuad(blind, owner, a, b, za, zb, L, n, 1, [...bv], from === null ? spec.life : [from, l1, l2, l3], [PART.wall, sid * 64, p1, p2])
+          const target = from === null && out.waiting && waitsForNeighbour([p1, p2]) ? out.waiting : blind
+          wallQuad(target, owner, a, b, za, zb, L, n, 1, [...bv], from === null ? spec.life : [from, l1, l2, l3], [PART.wall, sid * 64, p1, p2])
           if (from === null) continue
           edgeOf.push(i)
           // Numbered after the house's own facades (below), so theirs, which seed their shops and signs, stay as they were.
@@ -1164,12 +1175,13 @@ export function coexist(a: BuildingSpec['life'], b: BuildingSpec['life']): boole
 /**
  * Build every building into meshes, with party walls found among neighbours:
  * walls of landmarks and monuments, facades of ordinary buildings, their
- * blind party walls, their relief, and roofs.
+ * blind party walls (those waiting for a neighbour apart), their relief, and roofs.
  */
-export function buildCity(specs: BuildingSpec[]): { walls: MeshData; facades: MeshData; party: MeshData; details: MeshData; roofs: MeshData } {
+export function buildCity(specs: BuildingSpec[]): { walls: MeshData; facades: MeshData; party: MeshData; waiting: MeshData; details: MeshData; roofs: MeshData } {
   const walls = new MeshData()
   const facades = new MeshData()
   const party = new MeshData()
+  const waiting = new MeshData()
   const roofs = new MeshData()
   const details = new MeshData()
   const grid = new GridIndex()
@@ -1191,8 +1203,8 @@ export function buildCity(specs: BuildingSpec[]): { walls: MeshData; facades: Me
       return out
     }
   }
-  specs.forEach((s, i) => addBuilding(s, i, walls, roofs, neighbours, { facades, details, party }))
-  return { walls, facades, party, details, roofs }
+  specs.forEach((s, i) => addBuilding(s, i, walls, roofs, neighbours, { facades, details, party, waiting }))
+  return { walls, facades, party, waiting, details, roofs }
 }
 
 /* ------------------------------------------------------------- the river */

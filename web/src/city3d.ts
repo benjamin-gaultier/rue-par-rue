@@ -409,7 +409,7 @@ export class City3D implements CustomLayerInterface {
       this.uniforms.u_frontHalf.value = front.half
     }
     this.count = this.specs.length
-    const { walls, facades, party, roofs, details } = buildCity(this.specs)
+    const { walls, facades, party, waiting, roofs, details } = buildCity(this.specs)
 
     const meta = site.metadata ?? {}
     const waterZ = (meta.water_level_m ?? 27) - (meta.street_level_m ?? 34) + 0.4
@@ -483,6 +483,7 @@ export class City3D implements CustomLayerInterface {
       [landmarkWalls, material('walls-landmarks', S.wallVertex, S.wallFragment, 2, ['WALL_LANDMARKS']), true],
       [facades, material('facades', S.wallVertex, S.facadeFragment, 2), true],
       [party, material('party', S.wallVertex, S.partyFragment, 2), true],
+      [waiting, material('party-waiting', S.wallVertex, S.partyFragment, 2, ['WALL_WAITING']), true],
       [details, material('details', S.wallVertex, S.detailFragment, 2), true],
       [roofs, material('roofs', S.roofVertex, S.roofFragment, 3), true]
     ]
