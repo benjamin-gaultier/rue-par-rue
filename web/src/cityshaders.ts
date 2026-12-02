@@ -1106,36 +1106,30 @@ flat varying vec4 v_c;
 varying vec3 v_normal;
 varying vec3 v_world;
 
-// The scar of a lost house of height h, its gable rising to roofZ: rooms, floors, stair, flues and roof line.
-float scar(float u, float z, float L, float h, float roofZ, int bid, vec2 aa) {
+// The scar of a lost house of height h, its gable rising to roofZ: rooms, floors, stair and roof
+// line. hW: the wall's hash; rag: a slow noise that frays the lines.
+float scar(float u, float z, float L, float h, float roofZ, int bid, uint hW, float rag, vec2 aa) {
   vec3 fl = floorLayout(0.0, h, 2.9);
   float g = fl.x, fhE = fl.z;
   float k = z < g ? -1.0 : min(floor((z - g) / fhE), fl.y - 1.0);
   float fz = z < g ? z : z - g - k * fhE;
   float fH = z < g ? g : fhE;
   // Rooms: each floor split in two at its own place, each room its own old plaster or paper.
-  int ik = int(k + 1.0);
-  float room = smoothstep(-0.1, 0.1, u - L * (0.3 + 0.4 * ihash(bid, ik, 74)));
-  float tone = mix(0.84, 1.3, mix(ihash(bid, ik * 2, 72), ihash(bid, ik * 2 + 1, 72), room)) * (0.93 + 0.14 * noise(vec2(u, z) * 2.3));
+  uint hF = ihashu(bid, int(k + 1.0), 72);
+  float room = smoothstep(-0.1, 0.1, u - L * (0.3 + 0.4 * nib(hF, 0)));
+  float tone = mix(0.84, 1.3, mix(nib(hF, 1), nib(hF, 2), room)) * (0.86 + 0.28 * rag);
   // Floors: ragged dark bands where the joists sat.
-  float rag = 0.55 + 0.45 * noise(vec2(u * 0.8, z * 0.5));
   float t = abs(fz - (fz > 0.5 * fH ? fH : 0.0));
   tone *= 1.0 - 0.32 * rag * (1.0 - smoothstep(0.1, 0.25 + aa.y, t)) * step(g - 0.3, z);
   // The stair: a diagonal flight on each floor, back and forth, near one end of the wall.
   float sw = min(2.4, L * 0.3);
-  float us = ihash(bid, int(L * 10.0), 71) < 0.5 ? 0.5 : L - 0.5 - sw;
+  float us = nib(hW, 0) < 0.5 ? 0.5 : L - 0.5 - sw;
   float run = mod(k + 1.0, 2.0) < 0.5 ? fz / fH : 1.0 - fz / fH;
   float stair = (1.0 - smoothstep(0.08, 0.2 + aa.x, abs(u - us - run * sw))) * step(us, u) * step(u, us + sw);
   tone *= 1.0 - 0.28 * rag * stair;
   // The roof's outline, a dark line just under it.
   tone *= 1.0 - 0.35 * rag * (1.0 - smoothstep(0.06, 0.2 + aa.y, roofZ - z));
   return tone;
-}
-
-// Flues in a pair, black with soot, from the first floor to above the lost roof: 1 on a flue.
-float flues(float u, float z, float L, float top, int bid, vec2 aa) {
-  float pc = L * (0.25 + 0.5 * ihash(bid, int(L * 10.0), 73));
-  return (1.0 - smoothstep(0.14, 0.2 + aa.x, abs(abs(u - pc) - 0.27))) * smoothstep(2.5, 4.0, z) * step(z, top) * (0.6 + 0.4 * noise(vec2(u * 3.0, z * 0.7)));
 }
 
 void main() {
@@ -1164,12 +1158,17 @@ void main() {
   if (u_year >= until1 && h1 > 0.0 && z > nbH) {
     float fresh = 1.0 - smoothstep(15.0, 45.0, u_year - until1);
     float roofZ = h1 + min(0.3 * L, 4.5) * (1.0 - abs(2.0 * u / L - 1.0));
+    uint hW = ihashu(bid, int(L * 10.0), 71);
+    float rag = 0.55 + 0.45 * noise(vec2(u * 0.8, z * 0.5));
     if (z < mix(h1 + 0.5, roofZ, fresh)) {
-      col *= mix(0.86 + 0.08 * noise(vec2(u * 2.0, z * 2.0)), scar(u, z, L, h1, roofZ, bid, aa), fresh * detail);
+      col *= mix(0.86 + 0.08 * noise(vec2(u * 2.0, z * 2.0)), scar(u, z, L, h1, roofZ, bid, hW, rag, aa), fresh * detail);
       float flue = 1.0 - smoothstep(0.15, 0.17 + aa.x, abs(fract(u / 2.6) - 0.5) * 2.6);
       col *= 1.0 - 0.18 * flue * step(3.0, z) * (1.0 - fresh);
     }
-    col *= 1.0 - 0.5 * fresh * detail * flues(u, z, L, roofZ + 1.2, bid, aa);
+    // Its flues, a pair black with soot, from the first floor to above its roof.
+    float pc = L * (0.25 + 0.5 * nib(hW, 1));
+    float flues = (1.0 - smoothstep(0.14, 0.2 + aa.x, abs(abs(u - pc) - 0.27))) * smoothstep(2.5, 4.0, z) * step(z, roofZ + 1.2);
+    col *= 1.0 - (0.3 + 0.25 * rag) * fresh * detail * flues;
   }
   // Painted advertisements on high blind walls, about 1880–1960, fading after.
   int ak = int(L * 10.0) + int(eave * 7.0);
