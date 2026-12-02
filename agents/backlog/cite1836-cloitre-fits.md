@@ -1,7 +1,8 @@
 ---
 stream: cite1836
 priority: 3
-status: open
+status: done
+done: 2026-12-02, PR #PRNUM — a grey sheet whose grey reading fails is read again from the walls around its wash (white stair halls, passages and yards closed by them, a yard open through its gateway closed across its mouth), its footprint the rooms read whole: 144 → 150 traced, none lost or changed; n°4 (8129) traced (IoU 0.98, 205 m² against 215.25 written), with five other sheets; n°20, n°8 and n°6 lie inside their parcel but disagree with it on one side (README; follow-up in cite1836-sheet-after-parcel); yards read as built in cite1836-walled-yards-read-as-wash
 added: 2026-11-30
 needs: [cite1836-grey-wash]
 ---
