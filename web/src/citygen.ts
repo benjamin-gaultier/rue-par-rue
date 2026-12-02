@@ -792,11 +792,6 @@ export function openUntil(list: { life: BuildingSpec['life'] }[], life: Building
 }
 
 /**
- * What a party wall knows of its neighbours, packed for the shader: the
- * height of the neighbour standing at the start and until when, then the
- * height of the latest one and from when (see packHeightYear).
- */
-/**
  * Whether a party wall waits for a neighbour: nothing stood against it when
  * the house was built, and a neighbour comes later (partyNeighbours' packing).
  * Such a wall gets the toothing and render of a wall built to be joined.
@@ -805,6 +800,11 @@ export function waitsForNeighbour([p1, p2]: [number, number]): boolean {
   return p1 === 0 && p2 % 1000 > 0 && p2 < packHeightYear(0, 2100)
 }
 
+/**
+ * What a party wall knows of its neighbours, packed for the shader: the
+ * height of the neighbour standing at the start and until when, then the
+ * height of the latest one and from when (see packHeightYear).
+ */
 export function partyNeighbours(list: { height: number; life: BuildingSpec['life'] }[], life: BuildingSpec['life']): [number, number] {
   const start = Math.max(life[0], 1700)
   const first = list.find((nb) => nb.life[0] <= start && nb.life[1] > start)
