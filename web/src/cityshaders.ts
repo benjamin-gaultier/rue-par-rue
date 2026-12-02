@@ -643,32 +643,11 @@ void main() {
 }
 `
 
-/* ------------------------------------------------------------- facades */
-
 /**
- * Facades of ordinary buildings (old houses, Haussmann, modern), in their
- * own mesh: storeys, recessed windows with frames, shutters and guards,
- * shops, doors and carriage doors, house numbers, downpipes, timber frames,
- * and the blind party walls with the advertisements painted on them.
+ * The colour of an ordinary house's wall, shared by its facades and its blind party walls,
+ * so both read as the same plaster.
  */
-export const facadeFragment = /* glsl */ `
-${common}
-${facadeLib}
-varying vec4 v_a;
-varying vec4 v_b;
-flat varying vec4 v_c;
-varying vec3 v_normal;
-varying vec3 v_world;
-
-vec3 shopColour(float h) {
-  if (h < 0.2) return vec3(0.16, 0.30, 0.22);
-  if (h < 0.4) return vec3(0.45, 0.13, 0.10);
-  if (h < 0.55) return vec3(0.14, 0.19, 0.32);
-  if (h < 0.7) return vec3(0.11, 0.11, 0.11);
-  if (h < 0.85) return vec3(0.58, 0.44, 0.20);
-  return vec3(0.33, 0.22, 0.14);
-}
-
+const houseWallGlsl = /* glsl */ `
 // The period look: plaster as worn as in the photographs of the 1860s, as a factor on the
 // wall's colour. Stains at two scales, patches where the render has fallen, rain streaks,
 // a fine mottle, and grime splashed up from the street to an uneven line.
@@ -683,6 +662,57 @@ float worn(float u, float z, float seed, float detail) {
   w *= 1.0 - 0.14 * streak * detail;
   w *= 0.94 + 0.12 * detail * noise(q * 5.0);
   return w * mix(0.74, 1.0, grime);
+}
+
+// Plaster by style and building, streaked, sooted from about 1830 to the cleaning of the 1960s,
+// and worn in the period look.
+vec3 houseWall(float st, float seed, float sid, uint hB, float u, float z, float detail) {
+  vec3 wall;
+  if (st < 0.5) {
+    float hc = nib(hB, 0);
+    wall = hc < 0.16 ? vec3(0.86, 0.80, 0.68) : hc < 0.3 ? vec3(0.78, 0.70, 0.57) : hc < 0.44 ? vec3(0.79, 0.78, 0.74) : hc < 0.56 ? vec3(0.84, 0.73, 0.62)
+         : hc < 0.68 ? vec3(0.88, 0.83, 0.70) : hc < 0.78 ? vec3(0.74, 0.66, 0.55) : hc < 0.9 ? vec3(0.82, 0.76, 0.70) : vec3(0.80, 0.70, 0.52);
+  } else if (st < 1.5) {
+    wall = vec3(0.87, 0.82, 0.72);
+  } else {
+    wall = seed < 0.5 ? vec3(0.70, 0.56, 0.46) : vec3(0.80, 0.78, 0.74);
+  }
+  wall *= 0.93 + 0.14 * hash(vec2(sid, 3.0));
+  // Weathering: soft vertical streaks.
+  wall *= 1.0 - 0.07 * noise(vec2(u * 0.6, z * 0.12) + seed * 17.0);
+  // Coal soot darkened Paris from the mid-19th century until the cleaning campaigns of the 1960s.
+  float soot = smoothstep(1830.0, 1890.0, u_year) * (1.0 - smoothstep(1960.0, 1980.0, u_year));
+  wall = mix(wall, vec3(dot(wall, vec3(0.3, 0.4, 0.3))) * 0.84, 0.35 * soot);
+  if (u_period > 0.0) wall *= mix(1.0, worn(u, z, seed, detail), u_period);
+  return wall;
+}
+`
+
+/* ------------------------------------------------------------- facades */
+
+/**
+ * Facades of ordinary buildings (old houses, Haussmann, modern), in their
+ * own mesh: storeys, recessed windows with frames, shutters and guards,
+ * shops, doors and carriage doors, house numbers, downpipes and timber frames.
+ * Their blind party walls have a shader of their own (partyFragment).
+ */
+export const facadeFragment = /* glsl */ `
+${common}
+${facadeLib}
+${houseWallGlsl}
+varying vec4 v_a;
+varying vec4 v_b;
+flat varying vec4 v_c;
+varying vec3 v_normal;
+varying vec3 v_world;
+
+vec3 shopColour(float h) {
+  if (h < 0.2) return vec3(0.16, 0.30, 0.22);
+  if (h < 0.4) return vec3(0.45, 0.13, 0.10);
+  if (h < 0.55) return vec3(0.14, 0.19, 0.32);
+  if (h < 0.7) return vec3(0.11, 0.11, 0.11);
+  if (h < 0.85) return vec3(0.58, 0.44, 0.20);
+  return vec3(0.33, 0.22, 0.14);
 }
 
 void main() {
@@ -704,77 +734,16 @@ void main() {
   // Lighting inputs that details may change: the normal (reveals), ambient occlusion.
   vec3 nrm = N;
   float ao = 1.0;
-  bool ordinary = true;
 
   // Per building and per wall: one hash each, read nibble by nibble.
   uint hB = ihashu(bid, 0, 0);
   uint hB2 = ihashu(bid, 0, 1);
   uint hWall = ihashu(bid, wid, 99);
-  vec3 wall;
-  if (st < 0.5) {
-    float hc = nib(hB, 0);
-    wall = hc < 0.16 ? vec3(0.86, 0.80, 0.68) : hc < 0.3 ? vec3(0.78, 0.70, 0.57) : hc < 0.44 ? vec3(0.79, 0.78, 0.74) : hc < 0.56 ? vec3(0.84, 0.73, 0.62)
-         : hc < 0.68 ? vec3(0.88, 0.83, 0.70) : hc < 0.78 ? vec3(0.74, 0.66, 0.55) : hc < 0.9 ? vec3(0.82, 0.76, 0.70) : vec3(0.80, 0.70, 0.52);
-  } else if (st < 1.5) {
-    wall = vec3(0.87, 0.82, 0.72);
-  } else {
-    wall = seed < 0.5 ? vec3(0.70, 0.56, 0.46) : vec3(0.80, 0.78, 0.74);
-  }
-  wall *= 0.93 + 0.14 * hash(vec2(sid, 3.0));
-  // Weathering: soft vertical streaks.
-  wall *= 1.0 - 0.07 * noise(vec2(u * 0.6, z * 0.12) + seed * 17.0);
-  // Coal soot darkened Paris from the mid-19th century until the cleaning campaigns of the 1960s.
-  float soot = smoothstep(1830.0, 1890.0, u_year) * (1.0 - smoothstep(1960.0, 1980.0, u_year));
-  wall = mix(wall, vec3(dot(wall, vec3(0.3, 0.4, 0.3))) * 0.84, 0.35 * soot);
-  if (u_period > 0.0) wall *= mix(1.0, worn(u, z, seed, detail), u_period);
+  vec3 wall = houseWall(st, seed, sid, hB, u, z, detail);
   vec3 col = wall;
   float glass = 0.0;
 
-  if (flags > 0.5) {
-    // ---------------------------------------------------------------- party walls: blind
-    col *= 0.9;
-    if (ordinary) {
-      // Rough render, with rubble stone where it has fallen.
-      float rough = noise(v_world.xy * 0.3 + vec2(z * 0.4, u * 0.2));
-      col *= 0.94 + 0.08 * noise(vec2(u, z) * 1.7);
-      col = mix(col, col * vec3(0.92, 0.88, 0.82), smoothstep(0.68, 0.74, rough) * detail);
-      // The neighbours: the one standing at first (until a year), then the latest (from a year).
-      float h1 = mod(v_c.z, 1000.0) / 10.0, until1 = 1700.0 + floor(v_c.z / 1000.0);
-      float h2 = mod(v_c.w, 1000.0) / 10.0, from2 = 1700.0 + floor(v_c.w / 1000.0);
-      float nbH = u_year < until1 ? h1 : u_year >= from2 ? h2 : 0.0;
-      // Where a demolished house leant on this wall: its outline, flues and old plaster.
-      if (u_year >= until1 && h1 > 0.0 && z < h1 + 0.5 && z > nbH) {
-        col *= 0.86 + 0.08 * noise(vec2(u * 2.0, z * 2.0));
-        float flue = 1.0 - smoothstep(0.15, 0.17 + aa.x, abs(fract(u / 2.6) - 0.5) * 2.6);
-        col *= 1.0 - 0.18 * flue * step(3.0, z);
-      }
-      // Painted advertisements on high blind walls, about 1880–1960, fading after.
-      int ak = int(L * 10.0) + int(eave * 7.0);
-      float from = 1878.0 + 35.0 * ihash(bid, ak, 60);
-      float zlo = max(nbH, 3.0) + 0.9;
-      float zhi = eave - 0.6;
-      float W = L - 1.4;
-      if (ihash(bid, ak, 61) < 0.5 && u_year >= from && zhi - zlo > 3.2 && W > 4.5) {
-        float age = u_year - from;
-        float fade = smoothstep(25.0, 75.0, age) * 0.8 + step(1980.0, u_year) * 0.12;
-        vec2 c = vec2(u - L * 0.5, z - 0.5 * (zlo + zhi));
-        float Hh = min(zhi - zlo, W * 0.6);
-        vec2 hs = vec2(W * 0.5, Hh * 0.5);
-        if (abs(c.x) < hs.x && abs(c.y) < hs.y) {
-          int ad = int(ihashu(bid, ak, 62) % uint(SIGN_ADS));
-          float hc = ihash(bid, ak, 63);
-          vec3 bg = hc < 0.2 ? vec3(0.12, 0.18, 0.40) : hc < 0.4 ? vec3(0.55, 0.12, 0.10) : hc < 0.55 ? vec3(0.08, 0.08, 0.08) : hc < 0.75 ? vec3(0.80, 0.62, 0.22) : hc < 0.9 ? vec3(0.88, 0.85, 0.76) : vec3(0.16, 0.35, 0.22);
-          vec3 ink = hc < 0.55 ? vec3(0.95, 0.88, 0.62) : hc < 0.9 ? vec3(0.45, 0.10, 0.08) : vec3(0.95, 0.92, 0.80);
-          float border = 1.0 - rect(c, -hs + 0.18, hs - 0.18, aa);
-          vec3 ac = mix(bg, ink, border * 0.8);
-          float big = word(adRow(ad, false), c - vec2(0.0, Hh * 0.12), Hh * 0.5, W * 0.88, dp);
-          float small = word(adRow(ad, true), c + vec2(0.0, Hh * 0.27), Hh * 0.22, W * 0.8, dp);
-          ac = mix(ac, ink, max(big, small));
-          col = mix(col, ac, (1.0 - fade) * (0.85 + 0.15 * noise(vec2(u, z) * 3.0)));
-        }
-      }
-    }
-  } else if (L > 1.6 && detail > 0.01) {
+  if (L > 1.6 && detail > 0.01) {
     // Far away, where detail is 0, the windows fade into the average below and none of this runs.
     vec3 fl = floorLayout(st, eave, fh);
     float g = fl.x, nF = fl.y, fhE = fl.z;
@@ -1104,11 +1073,133 @@ void main() {
   vec3 pane = mix(vec3(0.10, 0.12, 0.14), vec3(0.50, 0.58, 0.66), 0.25 + 0.5 * fres);
   col = mix(col, pane, glass * smoothstep(0.0, 0.3, detail));
   // Far away, windows blend into a darker average.
-  col = mix(col, col * 0.86, (1.0 - detail) * step(flags, 0.5) * step(1.6, L) * step(3.0, z));
+  col = mix(col, col * 0.86, (1.0 - detail) * step(1.6, L) * step(3.0, z));
 
   float light = 0.62 + 0.48 * max(dot(nrm, u_sun), 0.0);
   light *= streetShade(z);
   col *= light * ao;
+  float a = edgeFade(v_world.xy);
+  if (a < 0.02) discard;
+  gl_FragColor = vec4(dressed(col, v_world, v_normal), a);
+}
+`
+
+/* ------------------------------------------------------------- party walls */
+
+/**
+ * The blind party walls of ordinary buildings, in their own mesh so the
+ * facade shader stays small (CLAUDE.md, FXC). Rough render; where a house
+ * that leant on the wall has been pulled down, the scar it left, as
+ * Marville photographed them in the 1860s: the lost house's floors as bands
+ * of old plaster, its stair's diagonal, its flues in pairs and its roof's
+ * outline. The scar fades into a plain patch over the decades after. Only
+ * the neighbours' heights and dates come from the data; the scar's layout
+ * is drawn by rule.
+ */
+export const partyFragment = /* glsl */ `
+${common}
+${facadeLib}
+${houseWallGlsl}
+varying vec4 v_a;
+varying vec4 v_b;
+flat varying vec4 v_c;
+varying vec3 v_normal;
+varying vec3 v_world;
+
+// The scar of a lost house of height h, its gable rising to roofZ: rooms, floors, stair, flues and roof line.
+float scar(float u, float z, float L, float h, float roofZ, int bid, vec2 aa) {
+  vec3 fl = floorLayout(0.0, h, 2.9);
+  float g = fl.x, fhE = fl.z;
+  float k = z < g ? -1.0 : min(floor((z - g) / fhE), fl.y - 1.0);
+  float fz = z < g ? z : z - g - k * fhE;
+  float fH = z < g ? g : fhE;
+  // Rooms: each floor split in two at its own place, each room its own old plaster or paper.
+  int ik = int(k + 1.0);
+  float room = smoothstep(-0.1, 0.1, u - L * (0.3 + 0.4 * ihash(bid, ik, 74)));
+  float tone = mix(0.84, 1.3, mix(ihash(bid, ik * 2, 72), ihash(bid, ik * 2 + 1, 72), room)) * (0.93 + 0.14 * noise(vec2(u, z) * 2.3));
+  // Floors: ragged dark bands where the joists sat.
+  float rag = 0.55 + 0.45 * noise(vec2(u * 0.8, z * 0.5));
+  float t = abs(fz - (fz > 0.5 * fH ? fH : 0.0));
+  tone *= 1.0 - 0.32 * rag * (1.0 - smoothstep(0.1, 0.25 + aa.y, t)) * step(g - 0.3, z);
+  // The stair: a diagonal flight on each floor, back and forth, near one end of the wall.
+  float sw = min(2.4, L * 0.3);
+  float us = ihash(bid, int(L * 10.0), 71) < 0.5 ? 0.5 : L - 0.5 - sw;
+  float run = mod(k + 1.0, 2.0) < 0.5 ? fz / fH : 1.0 - fz / fH;
+  float stair = (1.0 - smoothstep(0.08, 0.2 + aa.x, abs(u - us - run * sw))) * step(us, u) * step(u, us + sw);
+  tone *= 1.0 - 0.28 * rag * stair;
+  // The roof's outline, a dark line just under it.
+  tone *= 1.0 - 0.35 * rag * (1.0 - smoothstep(0.06, 0.2 + aa.y, roofZ - z));
+  return tone;
+}
+
+// Flues in a pair, black with soot, from the first floor to above the lost roof: 1 on a flue.
+float flues(float u, float z, float L, float top, int bid, vec2 aa) {
+  float pc = L * (0.25 + 0.5 * ihash(bid, int(L * 10.0), 73));
+  return (1.0 - smoothstep(0.14, 0.2 + aa.x, abs(abs(u - pc) - 0.27))) * smoothstep(2.5, 4.0, z) * step(z, top) * (0.6 + 0.4 * noise(vec2(u * 3.0, z * 0.7)));
+}
+
+void main() {
+  float u = v_a.x, z = v_a.y, L = v_a.z;
+  float st = v_b.x, seed = v_b.y, eave = v_b.z;
+  float sid = floor(seed * 997.0 + 0.5);
+  vec2 dx = dFdx(vec2(u, z));
+  vec2 dy = dFdy(vec2(u, z));
+  vec4 dp = vec4(dx, dy);
+  vec2 aa = (abs(dx) + abs(dy)) * 0.8 + 1e-4;
+  float detail = 1.0 - smoothstep(0.06, 0.3, max(aa.x, aa.y));
+  int bid = int(v_c.y + 0.5) / 64;
+  vec3 N = normalize(v_normal);
+  uint hB = ihashu(bid, 0, 0);
+  vec3 col = houseWall(st, seed, sid, hB, u, z, detail) * 0.9;
+
+  // Rough render, with rubble stone where it has fallen.
+  float rough = noise(v_world.xy * 0.3 + vec2(z * 0.4, u * 0.2));
+  col *= 0.94 + 0.08 * noise(vec2(u, z) * 1.7);
+  col = mix(col, col * vec3(0.92, 0.88, 0.82), smoothstep(0.68, 0.74, rough) * detail);
+  // The neighbours: the one standing at first (until a year), then the latest (from a year).
+  float h1 = mod(v_c.z, 1000.0) / 10.0, until1 = 1700.0 + floor(v_c.z / 1000.0);
+  float h2 = mod(v_c.w, 1000.0) / 10.0, from2 = 1700.0 + floor(v_c.w / 1000.0);
+  float nbH = u_year < until1 ? h1 : u_year >= from2 ? h2 : 0.0;
+  // Where a demolished house leant on this wall: fresh for a decade or two, then a plain patch with flues.
+  if (u_year >= until1 && h1 > 0.0 && z > nbH) {
+    float fresh = 1.0 - smoothstep(15.0, 45.0, u_year - until1);
+    float roofZ = h1 + min(0.3 * L, 4.5) * (1.0 - abs(2.0 * u / L - 1.0));
+    if (z < mix(h1 + 0.5, roofZ, fresh)) {
+      col *= mix(0.86 + 0.08 * noise(vec2(u * 2.0, z * 2.0)), scar(u, z, L, h1, roofZ, bid, aa), fresh * detail);
+      float flue = 1.0 - smoothstep(0.15, 0.17 + aa.x, abs(fract(u / 2.6) - 0.5) * 2.6);
+      col *= 1.0 - 0.18 * flue * step(3.0, z) * (1.0 - fresh);
+    }
+    col *= 1.0 - 0.5 * fresh * detail * flues(u, z, L, roofZ + 1.2, bid, aa);
+  }
+  // Painted advertisements on high blind walls, about 1880–1960, fading after.
+  int ak = int(L * 10.0) + int(eave * 7.0);
+  float from = 1878.0 + 35.0 * ihash(bid, ak, 60);
+  float zlo = max(nbH, 3.0) + 0.9;
+  float zhi = eave - 0.6;
+  float W = L - 1.4;
+  if (ihash(bid, ak, 61) < 0.5 && u_year >= from && zhi - zlo > 3.2 && W > 4.5) {
+    float age = u_year - from;
+    float fade = smoothstep(25.0, 75.0, age) * 0.8 + step(1980.0, u_year) * 0.12;
+    vec2 c = vec2(u - L * 0.5, z - 0.5 * (zlo + zhi));
+    float Hh = min(zhi - zlo, W * 0.6);
+    vec2 hs = vec2(W * 0.5, Hh * 0.5);
+    if (abs(c.x) < hs.x && abs(c.y) < hs.y) {
+      int ad = int(ihashu(bid, ak, 62) % uint(SIGN_ADS));
+      float hc = ihash(bid, ak, 63);
+      vec3 bg = hc < 0.2 ? vec3(0.12, 0.18, 0.40) : hc < 0.4 ? vec3(0.55, 0.12, 0.10) : hc < 0.55 ? vec3(0.08, 0.08, 0.08) : hc < 0.75 ? vec3(0.80, 0.62, 0.22) : hc < 0.9 ? vec3(0.88, 0.85, 0.76) : vec3(0.16, 0.35, 0.22);
+      vec3 ink = hc < 0.55 ? vec3(0.95, 0.88, 0.62) : hc < 0.9 ? vec3(0.45, 0.10, 0.08) : vec3(0.95, 0.92, 0.80);
+      float border = 1.0 - rect(c, -hs + 0.18, hs - 0.18, aa);
+      vec3 ac = mix(bg, ink, border * 0.8);
+      float big = word(adRow(ad, false), c - vec2(0.0, Hh * 0.12), Hh * 0.5, W * 0.88, dp);
+      float small = word(adRow(ad, true), c + vec2(0.0, Hh * 0.27), Hh * 0.22, W * 0.8, dp);
+      ac = mix(ac, ink, max(big, small));
+      col = mix(col, ac, (1.0 - fade) * (0.85 + 0.15 * noise(vec2(u, z) * 3.0)));
+    }
+  }
+
+  float light = 0.62 + 0.48 * max(dot(N, u_sun), 0.0);
+  light *= streetShade(z);
+  col *= light;
   float a = edgeFade(v_world.xy);
   if (a < 0.02) discard;
   gl_FragColor = vec4(dressed(col, v_world, v_normal), a);
