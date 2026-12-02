@@ -26,6 +26,7 @@ window.__harness = (async () => {
     ['walls-landmarks', S.wallVertex, walls(['WALL_LANDMARKS'])],
     ['walls-all', S.wallVertex, walls(['WALL_BRIDGES', 'WALL_INSTITUTIONS', 'WALL_LANDMARKS'])],
     ['facades', S.wallVertex, S.facadeFragment],
+    ['party', S.wallVertex, S.partyFragment],
     ['details', S.wallVertex, S.detailFragment],
     ['roofs', S.roofVertex, S.roofFragment],
     ['crown', S.crownVertex, S.crownFragment],
