@@ -659,10 +659,13 @@ float worn(float u, float z, float eave, float seed, float detail) {
   float top = 0.8 + 1.2 * noise(vec2(q.x * 0.45, 3.0)) + 0.3 * noise(q * vec2(2.6, 1.4));
   float damp = 1.0 - smoothstep(top - 0.5, top + 0.08, z);
   float w = 1.0 - damp * (0.3 + 0.18 * (1.0 - smoothstep(0.0, 0.6, z)));
-  // Streaks from the eave: thin, long, each running its own length down the wall.
-  float run = 1.5 + 8.0 * noise(vec2(q.x * 0.7, 9.0));
-  float streak = smoothstep(0.4, 0.8, noise(vec2(q.x * 3.0, q.y * 0.05)));
-  w *= 1.0 - streak * (0.08 + 0.26 * (1.0 - smoothstep(0.0, run, eave - z))) * detail;
+  // Water marks: long, ragged, dark runs, a metre wide or less and several metres tall, more of
+  // them under the eave, where the soot and rain hang. Crisp enough to read from down the street.
+  float n = noise(vec2(q.x * 0.8, 9.0));
+  float hang = 1.0 - smoothstep(-0.4, 0.0, eave - z - (0.8 + 7.0 * n * n) - 0.6 * fine);
+  float run = noise(vec2(q.x * 0.9, q.y * 0.12)) + 0.35 * noise(q * vec2(2.6, 0.5));
+  float mark = smoothstep(0.78, 0.86, run + 0.18 * hang);
+  w *= 1.0 - 0.26 * mark - 0.18 * hang;
   // Patches with square edges, one cell in seven, in rows that do not line up.
   vec2 cs = vec2(2.3, 1.7);
   float row = floor(q.y / cs.y);
@@ -671,9 +674,9 @@ float worn(float u, float z, float eave, float seed, float detail) {
   vec2 f = fract(cq) * cs + 0.12 * fine;
   float patchy = rect(f, vec2(0.2, 0.15) + 0.6 * r, cs - vec2(0.25, 0.2) - 0.4 * fract(r * 13.0), vec2(0.03))
     * step(0.86, r) * step(0.8, z) * step(z, eave - 0.6) * detail;
-  w *= 1.0 + patchy * (r > 0.94 ? -0.2 : 0.07);
-  // A slow, tall unevenness and a fine mottle.
-  w *= 0.91 + 0.18 * noise(vec2(q.x * 0.5, q.y * 0.1));
+  w *= 1.0 + patchy * (r > 0.94 ? -0.26 : 0.12);
+  // A slow, tall unevenness, from house to house and bay to bay, and a fine mottle.
+  w *= 0.78 + 0.42 * noise(vec2(q.x * 0.4, q.y * 0.09));
   return w * (0.95 + 0.1 * detail * fine);
 }
 
