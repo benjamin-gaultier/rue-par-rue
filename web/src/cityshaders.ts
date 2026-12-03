@@ -652,16 +652,21 @@ const houseWallGlsl = /* glsl */ `
 // wall's colour. The wear has a cause, as in Marville: a ragged band of damp and splash rising
 // one to two metres from the street, long streaks running down from the eave, and here and there
 // a square patch where the render was redone or has fallen. Between them the wall is fairly even.
+// noise() along a whole-number row y: the same values, half the hashes.
+float noiseRow(float x, float y) {
+  float i = floor(x), f = fract(x);
+  return mix(hash(vec2(i, y)), hash(vec2(i + 1.0, y)), f * f * (3.0 - 2.0 * f));
+}
 float worn(float u, float z, float eave, float seed, float detail) {
   vec2 q = vec2(u, z) + seed * 37.0;
   float fine = noise(q * 5.0);
   // Damp from below: its top wanders between about 0.8 and 2 m, frayed at the edge.
-  float top = 0.8 + 1.2 * noise(vec2(q.x * 0.45, 3.0)) + 0.3 * noise(q * vec2(2.6, 1.4));
+  float top = 0.8 + 1.2 * noiseRow(q.x * 0.45, 3.0) + 0.3 * noise(q * vec2(2.6, 1.4));
   float damp = 1.0 - smoothstep(top - 0.5, top + 0.08, z);
   float w = 1.0 - damp * (0.3 + 0.18 * (1.0 - smoothstep(0.0, 0.6, z)));
   // Water marks: long, ragged, dark runs, a metre wide or less and several metres tall, more of
   // them under the eave, where the soot and rain hang. Crisp enough to read from down the street.
-  float n = noise(vec2(q.x * 0.8, 9.0));
+  float n = noiseRow(q.x * 0.8, 9.0);
   float hang = 1.0 - smoothstep(-0.4, 0.0, eave - z - (0.8 + 7.0 * n * n) - 0.6 * fine);
   float run = noise(vec2(q.x * 0.9, q.y * 0.12)) + 0.35 * noise(q * vec2(2.6, 0.5));
   float mark = smoothstep(0.78, 0.86, run + 0.18 * hang);
