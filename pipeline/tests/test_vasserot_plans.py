@@ -452,6 +452,39 @@ def test_half_turn_brings_the_street_front_onto_the_street():
     assert vp.half_turn(house, parcel, wrong, None) is None
 
 
+def test_corner_turn_puts_both_streets_of_a_corner_house_on_their_sides():
+    from shapely.geometry import Point
+
+    # A square house with a yard notch at the back right, on a square parcel at
+    # a corner: it overlaps the parcel almost as well at every quarter turn.
+    house = Polygon([(0, 0), (300, 0), (300, 230), (230, 230), (230, 300), (0, 300)])
+    parcel = _ground(Polygon([(0, 0), (300, 0), (300, 300), (0, 300)]), 37)
+    s = vp.register(house, parcel).scale
+    # The sheet writes one street under the drawing and the other on its right.
+    under, right = _ground(Point(150, 330), 37), _ground(Point(330, 150), 37)
+    streets = {"rue a": under, "rue b": right}
+
+    def at(angle):
+        c = rotate(scale(vp.to_math(house), s, s, origin=(0, 0)), angle, origin=(0, 0)).centroid
+        return vp.straighten(house, parcel, vp.Fit(scale=s, angle=angle, dx=parcel.centroid.x - c.x, dy=parcel.centroid.y - c.y, iou=0.9))
+
+    good = at(37.0)
+    # Turned half round, its bottom faces neither street: turned back.
+    turned = vp.corner_turn(house, parcel, at(217.0), streets)
+    assert turned is not None and abs(((turned.angle - good.angle) + 180) % 360 - 180) < 2
+    # A quarter turn too.
+    turned = vp.corner_turn(house, parcel, at(-53.0), streets)
+    assert turned is not None and abs(((turned.angle - good.angle) + 180) % 360 - 180) < 2
+    # A fit whose bottom faces a street is left as it is, even the wrong one.
+    assert vp.corner_turn(house, parcel, good, streets) is None
+    assert vp.corner_turn(house, parcel, at(127.0), streets) is None
+    # A house on one street is left to `half_turn`.
+    assert vp.corner_turn(house, parcel, at(217.0), {"rue a": under}) is None
+    # Two streets facing each other (a house through the block) make no corner.
+    back = _ground(Point(150, -30), 37)
+    assert vp.corner_turn(house, parcel, at(-53.0), {"rue a": under, "rue c": back}) is None
+
+
 def test_half_turn_keeps_a_fit_that_overlaps_far_better_as_it_is():
     from shapely.geometry import Point
 
