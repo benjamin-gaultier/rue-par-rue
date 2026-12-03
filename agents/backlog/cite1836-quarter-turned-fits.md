@@ -1,7 +1,8 @@
 ---
 stream: cite1836
 priority: 3
-status: open
+status: done
+done: 2026-12-03, PR #77 — the 18 fits facing away by more than 45° sorted by eye: 11 right as they are (street written beside or above the drawing, scan turned sideways, or a front on another street), 3 corner houses turned wrong, 3 one-street houses a quarter turn wrong, 1 doubtful match (rue Cocatrix n°8). A corner fit whose bottom faces none of its streets is turned so its bottom faces one and a side another: rue de la Cité n°8 and rue de Perpignan n°1 turned, none lost, 150 traced; the rest in cite1836-street-label-side
 added: 2026-12-01
 needs: [cite1836-half-turned-fits]
 ---
