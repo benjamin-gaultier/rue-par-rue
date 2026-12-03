@@ -649,24 +649,37 @@ void main() {
  */
 const houseWallGlsl = /* glsl */ `
 // The period look: plaster as worn as in the photographs of the 1860s, as a factor on the
-// wall's colour. Stains at two scales, patches where the render has fallen, rain streaks,
-// a fine mottle, and grime splashed up from the street to an uneven line.
-float worn(float u, float z, float seed, float detail) {
+// wall's colour. The wear has a cause, as in Marville: a ragged band of damp and splash rising
+// one to two metres from the street, long streaks running down from the eave, and here and there
+// a square patch where the render was redone or has fallen. Between them the wall is fairly even.
+float worn(float u, float z, float eave, float seed, float detail) {
   vec2 q = vec2(u, z) + seed * 37.0;
-  float stain = 0.6 * noise(q * 0.35) + 0.4 * noise(q * 1.3);
-  float fallen = smoothstep(0.76, 0.8, noise(q * vec2(0.9, 0.6) + 11.0) + 0.2 * noise(q * 2.0) - 0.1) * detail;
-  float streak = noise(vec2(q.x * 1.9, q.y * 0.12));
-  float grime = smoothstep(0.6, 2.4, z - 0.9 * noise(vec2(q.x * 0.8, 3.0)));
-  float w = 1.0 - 0.22 * smoothstep(0.38, 0.8, stain);
-  w *= 1.0 - fallen * (0.15 + 0.2 * noise(q * 9.0));
-  w *= 1.0 - 0.14 * streak * detail;
-  w *= 0.94 + 0.12 * detail * noise(q * 5.0);
-  return w * mix(0.74, 1.0, grime);
+  float fine = noise(q * 5.0);
+  // Damp from below: its top wanders between about 0.8 and 2 m, frayed at the edge.
+  float top = 0.8 + 1.2 * noise(vec2(q.x * 0.45, 3.0)) + 0.3 * noise(q * vec2(2.6, 1.4));
+  float damp = 1.0 - smoothstep(top - 0.5, top + 0.08, z);
+  float w = 1.0 - damp * (0.3 + 0.18 * (1.0 - smoothstep(0.0, 0.6, z)));
+  // Streaks from the eave: thin, long, each running its own length down the wall.
+  float run = 1.5 + 8.0 * noise(vec2(q.x * 0.7, 9.0));
+  float streak = smoothstep(0.4, 0.8, noise(vec2(q.x * 3.0, q.y * 0.05)));
+  w *= 1.0 - streak * (0.08 + 0.26 * (1.0 - smoothstep(0.0, run, eave - z))) * detail;
+  // Patches with square edges, one cell in seven, in rows that do not line up.
+  vec2 cs = vec2(2.3, 1.7);
+  float row = floor(q.y / cs.y);
+  vec2 cq = vec2(q.x / cs.x + 0.43 * row, q.y / cs.y);
+  float r = hash(floor(cq) + 0.5);
+  vec2 f = fract(cq) * cs + 0.12 * fine;
+  float patchy = rect(f, vec2(0.2, 0.15) + 0.6 * r, cs - vec2(0.25, 0.2) - 0.4 * fract(r * 13.0), vec2(0.03))
+    * step(0.86, r) * step(0.8, z) * step(z, eave - 0.6) * detail;
+  w *= 1.0 + patchy * (r > 0.94 ? -0.2 : 0.07);
+  // A slow, tall unevenness and a fine mottle.
+  w *= 0.91 + 0.18 * noise(vec2(q.x * 0.5, q.y * 0.1));
+  return w * (0.95 + 0.1 * detail * fine);
 }
 
 // Plaster by style and building, streaked, sooted from about 1830 to the cleaning of the 1960s,
 // and worn in the period look.
-vec3 houseWall(float st, float seed, float sid, uint hB, float u, float z, float detail) {
+vec3 houseWall(float st, float seed, float sid, uint hB, float u, float z, float eave, float detail) {
   vec3 wall;
   if (st < 0.5) {
     float hc = nib(hB, 0);
@@ -683,7 +696,7 @@ vec3 houseWall(float st, float seed, float sid, uint hB, float u, float z, float
   // Coal soot darkened Paris from the mid-19th century until the cleaning campaigns of the 1960s.
   float soot = smoothstep(1830.0, 1890.0, u_year) * (1.0 - smoothstep(1960.0, 1980.0, u_year));
   wall = mix(wall, vec3(dot(wall, vec3(0.3, 0.4, 0.3))) * 0.84, 0.35 * soot);
-  if (u_period > 0.0) wall *= mix(1.0, worn(u, z, seed, detail), u_period);
+  if (u_period > 0.0) wall *= mix(1.0, worn(u, z, eave, seed, detail), u_period);
   return wall;
 }
 `
@@ -739,7 +752,7 @@ void main() {
   uint hB = ihashu(bid, 0, 0);
   uint hB2 = ihashu(bid, 0, 1);
   uint hWall = ihashu(bid, wid, 99);
-  vec3 wall = houseWall(st, seed, sid, hB, u, z, detail);
+  vec3 wall = houseWall(st, seed, sid, hB, u, z, eave, detail);
   vec3 col = wall;
   float glass = 0.0;
 
@@ -1181,7 +1194,7 @@ void main() {
   int bid = int(v_c.y + 0.5) / 64;
   vec3 N = normalize(v_normal);
   uint hB = ihashu(bid, 0, 0);
-  vec3 col = houseWall(st, seed, sid, hB, u, z, detail) * 0.9;
+  vec3 col = houseWall(st, seed, sid, hB, u, z, eave, detail) * 0.9;
 
   // Rough render, with rubble stone where it has fallen.
   float rough = noise(v_world.xy * 0.3 + vec2(z * 0.4, u * 0.2));
