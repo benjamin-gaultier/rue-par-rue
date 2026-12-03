@@ -157,6 +157,15 @@ FRONT_MIN_M = 1.0
 # half round, 32 face their point within 14° and lose at most 0.036 of their
 # overlap; all 32 scans write the street they were matched by under the drawing.
 HALF_TURN_TIE = 0.04
+# A corner house's sheet writes one street under the drawing and the other
+# beside it. A fit placed on overlap whose bottom faces none of its parcel's
+# streets is turned by a quarter or half turn (`corner_turn`) when the turned
+# fit overlaps within HALF_TURN_TIE and its bottom faces one street and its
+# left or right side another, each within FRONT_WITHIN. On the Cité, of 18
+# traced houses facing away from their point after `half_turn`, the scans of
+# three write two streets so (rue de la Cité n°8, rue de Perpignan n°1 and
+# n°11); the others write their street beside or above the drawing, or front
+# one street (see the README).
 # Slides within 1% of the drawing's area of the best count as tied (`best_shift`).
 SLIDE_TIE = 0.01
 
@@ -1201,6 +1210,59 @@ def half_turn(outline_px, parcel_m, fit: Fit, front_at) -> Fit | None:
     return twin
 
 
+def faces_corner(angle: float, centre, streets: dict) -> bool:
+    """Whether a placed drawing's bottom faces one of `streets` (name -> point,
+    metres) and its left or right side another, each within FRONT_WITHIN."""
+
+    def faced(a: float) -> set:
+        return {s for s, pt in streets.items() if (o := front_off(a, centre, pt)) is not None and o <= FRONT_WITHIN}
+
+    bottom, sides = faced(angle), faced(angle + 90) | faced(angle - 90)
+    return any(b != s for b in bottom for s in sides)
+
+
+def corner_turn(outline_px, parcel_m, fit: Fit, streets: dict) -> Fit | None:
+    """The fit turned by a quarter or half turn, for a corner house whose
+    bottom faces none of its streets.
+
+    `streets` maps each street the parcel has an address point on to the middle
+    of its points (metres). With two streets or more, and the fit's bottom
+    facing none of them within FRONT_WITHIN, each other quarter turn (refined
+    within 3°, then checked by `straighten`) that overlaps the parcel within
+    HALF_TURN_TIE of the fit and `faces_corner` is tried; the one that overlaps
+    most is returned. None otherwise.
+    """
+    from shapely.affinity import rotate, scale, translate
+
+    if len(streets) < 2:
+        return None
+    base = to_math(outline_px)
+    centre = place(base, fit).centroid
+    if any((o := front_off(fit.angle, centre, pt)) is not None and o <= FRONT_WITHIN for pt in streets.values()):
+        return None
+    o = scale(base, xfact=fit.scale, yfact=fit.scale, origin=(0, 0))
+    pc = parcel_m.centroid
+
+    def at(angle: float):
+        g = rotate(o, angle, origin=(0, 0))
+        c = g.centroid
+        g = translate(g, pc.x - c.x, pc.y - c.y)
+        union = g.union(parcel_m).area
+        return (g.intersection(parcel_m).area / union if union else 0.0), pc.x - c.x, pc.y - c.y, angle
+
+    best = None
+    for q in (90, 180, 270):
+        iou, dx, dy, angle = max(at((fit.angle + q + k / 4) % 360) for k in range(-12, 13))
+        if iou < fit.iou - HALF_TURN_TIE:
+            continue
+        twin = straighten(outline_px, parcel_m, Fit(scale=fit.scale, angle=angle, dx=dx, dy=dy, iou=round(iou, 3)))
+        if twin is None or twin.iou < fit.iou - HALF_TURN_TIE:
+            continue
+        if faces_corner(twin.angle, place(base, twin).centroid, streets) and (best is None or twin.iou > best.iou):
+            best = twin
+    return best
+
+
 def sheet_m_per_px(long_cm: float | None, scale: float, long_px: int) -> float | None:
     """Metres on the ground per pixel of the scan, from the paper's long side and the sheet's scale."""
     return long_cm / 100 * scale / long_px if long_cm and long_px else None
@@ -1528,9 +1590,20 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
         chosen = on_street or [xy for _, xy in points]
         return MultiPoint(chosen).centroid if chosen else None
 
+    def street_points(plan_id: str) -> dict:
+        """The middle of its parcels' address points on each named street."""
+        from shapely.geometry import MultiPoint
+
+        by: dict[str, list] = {}
+        for pid in matches[plan_id][0]:
+            for street, xy in parcel_points.get(pid, []):
+                if street:
+                    by.setdefault(street, []).append(xy)
+        return {s: MultiPoint(xys).centroid for s, xys in by.items()}
+
     out_dir = CACHE / "plans"
     out_dir.mkdir(parents=True, exist_ok=True)
-    features, stats = [], {"no parcel match": 0, "no drawing found": 0, "poor fit": 0, "traced": 0, "image missing": 0, "wrong scale": 0, "turned": 0, "turned back": 0, "ink read in part": 0, "open yard": 0, "own scale": 0, "scan of another house": 0, "thin lines": 0, "grey wash": 0, "grey walls": 0, "half turned": 0, "pale rooms": 0, "whole drawing": 0}
+    features, stats = [], {"no parcel match": 0, "no drawing found": 0, "poor fit": 0, "traced": 0, "image missing": 0, "wrong scale": 0, "turned": 0, "turned back": 0, "ink read in part": 0, "open yard": 0, "own scale": 0, "scan of another house": 0, "thin lines": 0, "grey wash": 0, "grey walls": 0, "half turned": 0, "corner turned": 0, "pale rooms": 0, "whole drawing": 0}
     for p in plans:
         if p.id not in matches or any(pid not in parcels for pid in matches[p.id][0]):
             stats["no parcel match"] += 1
@@ -1573,7 +1646,7 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
                 )
 
             fit = register(outline, parcels[pid])
-            placed, half_turned = "overlap", False
+            placed, half_turned, corner_turned = "overlap", False, False
             if drawing == SEGMENT_GREY:
                 # A grey reading is the washed rooms alone: the stairs and
                 # passages left white are not in it, so fitting it by areas
@@ -1625,6 +1698,11 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
                     if turned is not None:
                         fit, half_turned = turned, True
                         counts["half turned"] += 1
+                    else:
+                        turned = corner_turn(outline, parcels[pid], fit, street_points(p.id))
+                        if turned is not None:
+                            fit, corner_turned = turned, True
+                            counts["corner turned"] += 1
             if fit.turned_back and drawing == SEGMENT_INK:
                 # A reading of the ink walls that fits only once turned back is
                 # rejected. When the walls on one side are too pale or broken to
@@ -1676,6 +1754,7 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
                         "turn": fit.turn,
                         "turned_back": fit.turned_back or None,
                         "half_turned": half_turned or None,
+                        "corner_turned": corner_turned or None,
                         "placed": placed,
                         "inside": fit.inside,
                         "covered": fit.covered,
