@@ -1,8 +1,8 @@
 ---
 stream: look
 priority: 4
-status: blocked
-blocked: 2026-12-03, PR #76 failed the look review twice. Second try (water marks): 8 wins, all four aimed shots 3 of 3, but 1836-arcole and the 1900-arcole guard lost 2 of 3, two judges saw tiling on 1790-chanoinesse (distant water marks read as evenly spaced stripes), and the party shaders grow by 8 slots. Next: break the regular spacing of distant marks, cut one noise, review again.
+status: done
+done: 2026-12-04, PR #76: soot tongues from the eave, a damp band from the street, water marks and square patches in place of round stains; judges 10 wins, 0 losses, all four aimed shots 3 of 3; slots down on every wall shader (facades 2560 → 2537). One judge saw tiling on the wide waiting wall of 1865-chanoinesse: see look-soot-rhythm-on-wide-walls
 added: 2026-11-30
 needs: []
 ---
@@ -18,3 +18,4 @@ Tried in PR #76 (2026-12-03):
 - Try 1, damp band, thin streaks from the eave and square patches, all faded out with `detail`: 4 wins, 7 losses, "blank walls" new on mid-distance shots. The round stains were the only wear that held at a distance.
 - Try 2, long ragged water marks (`noise(vec2(x * 0.9, z * 0.12))` plus a second octave, crisp smoothstep 0.78–0.86) and a soot wash under the eave: judges called the round stains "camouflage" and "polka dots" and preferred the change on 8 shots, but far off the marks line up into stripes.
 - Ideas for the next try: vary the marks' x frequency per wall (seed) so distant houses do not share a rhythm; fade the marks' contrast with distance instead of keeping them crisp; drop the second octave of `run` to win back the slots (party 989 → 997, facades back to 2559 with `noiseRow`).
+- Try 3 (2026-12-04, PR #76): broad soot tongues hanging from the eave (2–4 m wide, down to most of a tall wall), a rhythm per wall (`fq` from the seed), water marks that fade out with distance, one noise less. 10 wins, 0 losses, guard 1900-arcole split, PASS. A first round without the longer tongues on tall walls also won 10 and lost none, but two judges saw blank walls on the tall wall of 1900-arcole.
