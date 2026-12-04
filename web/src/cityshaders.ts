@@ -1172,17 +1172,19 @@ vec3 waiting(vec3 col, float u, float z, float L, float eave, vec2 aa, float det
   float grey = dot(col, vec3(0.3, 0.4, 0.3));
   // Where the render is off: rubble, lumps of limestone of every size set in thick lime mortar,
   // in courses that wander. One lump per cell of a row, each its own size, height, place and tone.
-  float wz = z + 0.14 * noise(vec2(u * 1.1, z * 0.6));
+  float wn = noise(vec2(u * 1.1, z * 0.6));
+  float wz = z + 0.14 * wn;
   float c = floor(wz / 0.24);
   float w = 0.22 + 0.3 * hash(vec2(c, 7));
-  float bu = u + 0.43 * c + 0.15 * noise(vec2(u * 0.7, z * 2.1));
+  float bu = u + 0.43 * c + 0.25 * wn;
   vec2 cell = vec2(floor(bu / w), c);
-  vec2 rh = vec2(hash(cell), hash(cell + 3.0));
+  float r0 = hash(cell);
+  vec2 rh = vec2(r0, fract(r0 * 57.3));
   vec2 hs = vec2(w, 0.24) * (0.26 + 0.22 * rh);
   vec2 p = (vec2(fract(bu / w), fract(wz / 0.24)) - 0.5) * vec2(w, 0.24) - (rh - 0.5) * (vec2(w, 0.24) * 0.5 - hs);
-  float d = length(max(abs(p) - hs + 0.05, 0.0)) - 0.05 + 0.06 * noise(vec2(u, z) * 7.0) - 0.03;
+  float d = length(max(abs(p) - hs + 0.05, 0.0)) - 0.05 + 0.02 * sin(z * 29.0 + u * 21.0 + 6.0 * r0);
   float lump = 1.0 - smoothstep(-0.01, 0.01 + aa.x, d);
-  vec3 rock = mix(vec3(0.82, 0.78, 0.7), vec3(0.98, 0.9, 0.76), hash(cell + 9.0)) * (0.82 + 0.22 * rh.x) * (0.9 + 0.14 * smoothstep(-hs.y, hs.y, p.y));
+  vec3 rock = mix(vec3(0.82, 0.78, 0.7), vec3(0.98, 0.9, 0.76), fract(r0 * 13.7)) * (0.82 + 0.22 * r0);
   float bare = smoothstep(0.86, 0.9, noise(vec2(u * 0.4, z * 0.55) + 5.0) + 0.2 * noise(vec2(u, z) * 1.3)) * detail;
   col = mix(col, grey * mix(vec3(0.98, 0.94, 0.86), rock, lump), bare);
   float e = min(u, L - u);
