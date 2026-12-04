@@ -485,6 +485,57 @@ def test_corner_turn_puts_both_streets_of_a_corner_house_on_their_sides():
     assert vp.corner_turn(house, parcel, at(-53.0), {"rue a": under, "rue c": back}) is None
 
 
+def test_label_turn_brings_the_written_side_onto_the_street():
+    from shapely.geometry import Point
+
+    # A square house with a yard notch at the back right, on a square parcel:
+    # it overlaps the parcel almost as well at every quarter turn.
+    house = Polygon([(0, 0), (300, 0), (300, 230), (230, 230), (230, 300), (0, 300)])
+    parcel = _ground(Polygon([(0, 0), (300, 0), (300, 300), (0, 300)]), 37)
+    s = vp.register(house, parcel).scale
+
+    def at(angle):
+        c = rotate(scale(vp.to_math(house), s, s, origin=(0, 0)), angle, origin=(0, 0)).centroid
+        return vp.straighten(house, parcel, vp.Fit(scale=s, angle=angle, dx=parcel.centroid.x - c.x, dy=parcel.centroid.y - c.y, iou=0.9))
+
+    def same(a, b):
+        return abs(((a.angle - b.angle) + 180) % 360 - 180) < 2
+
+    good = at(37.0)
+    under, right, top = _ground(Point(150, 330), 37), _ground(Point(330, 150), 37), _ground(Point(150, -30), 37)
+    # The street under the drawing: a quarter turn off is turned back.
+    turned = vp.label_turn(house, parcel, at(-53.0), under, "bottom")
+    assert turned is not None and same(turned, good)
+    # The street on the right of the drawing, or above it.
+    turned = vp.label_turn(house, parcel, at(127.0), right, "right")
+    assert turned is not None and same(turned, good)
+    turned = vp.label_turn(house, parcel, at(217.0), top, "top")
+    assert turned is not None and same(turned, good)
+    # A fit whose written side faces its point is left as it is, even if its
+    # bottom does not: that is what tells it from `half_turn`.
+    assert vp.label_turn(house, parcel, good, right, "right") is None
+    assert vp.label_turn(house, parcel, good, _ground(Point(-30, 150), 37), "left") is None
+    # No side read, or no point: nothing to go by.
+    assert vp.label_turn(house, parcel, at(-53.0), under, None) is None
+    assert vp.label_turn(house, parcel, at(-53.0), None, "bottom") is None
+
+
+def test_label_turn_keeps_a_fit_that_overlaps_far_better_as_it_is():
+    from shapely.geometry import Point
+
+    # A long, narrow house turned a quarter no longer fits its parcel.
+    house = Polygon([(0, 0), (100, 0), (100, 400), (0, 400)])
+    parcel = _ground(house, 37)
+    fit = vp.straighten(house, parcel, vp.register(house, parcel))
+    assert vp.label_turn(house, parcel, fit, _ground(Point(130, 200), 37), "bottom") is None
+
+
+def test_written_sides_name_each_sheet_once():
+    plans = [plan for plans in vp.WRITTEN_SIDES.values() for plan in plans.split()]
+    assert len(plans) == len(set(plans)) == len(vp.WRITTEN_SIDE)
+    assert set(vp.WRITTEN_SIDES) == set(vp.SIDE_ANGLE)
+
+
 def test_half_turn_keeps_a_fit_that_overlaps_far_better_as_it_is():
     from shapely.geometry import Point
 

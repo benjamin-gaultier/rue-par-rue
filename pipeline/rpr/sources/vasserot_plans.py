@@ -166,6 +166,44 @@ HALF_TURN_TIE = 0.04
 # three write two streets so (rue de la Cité n°8, rue de Perpignan n°1 and
 # n°11); the others write their street beside or above the drawing, or front
 # one street (see the README).
+# The side of the scan on which each traced sheet writes the street it was
+# matched by, read by eye on 2026-12-04 from the 150 Cité sheets traced then.
+# Most write it under the drawing. Some write it beside or above, and some
+# scans are turned sideways, so the side is that of the scan, not of the
+# writing. Plan 193 (quai des Orfèvres n°68) writes only its number, on the
+# right. A sheet not read here is taken to write its street at the bottom.
+# A fit whose written side faces away from its address point by more than
+# FRONT_WITHIN is turned by a quarter or half turn (`label_turn`) when the
+# turned fit overlaps within HALF_TURN_TIE and that side then faces the point
+# within FRONT_WITHIN. `half_turn` and `corner_turn` assume the bottom, so they
+# are tried only on sheets that write their street there.
+WRITTEN_SIDES = {
+    "bottom": (
+        "35 36 38 39 40 58 59 61 94 95 104 108 109 111 113 139 140 141 142 177 178 181 182 183 185 186 187 "
+        "188 189 190 191 192 248 8076 8077 8078 8079 8082 8086 8087 8088 8089 8090 8091 8092 8094 8100 8101 "
+        "8102 8103 8105 8106 8109 8110 8112 8113 8114 8115 8117 8118 8120 8121 8122 8124 8129 8134 8136 8137 "
+        "8145 8148 8149 8150 8156 8159 8161 8163 8166 8171 8172 8173 8174 8176 8177 8180 8181 8182 8183 8184 "
+        "8198 8201 8202 8204 8205 8206 8207 8208 8209 8210 8211 8219 8221 8224 8225 8226 8227 8228 8229 8230 "
+        "8231 8232 8234 8235 8237 8250 8251 8252 8262 8263 8264 8265 8266 8267 8269 8270 8271 8272 8273 8291 "
+        "8292 8365 8366 8367 8372 8373"
+    ),
+    # Place Dauphine n°27 and n°24 (scans turned sideways), quai des Orfèvres
+    # n°68 (sideways, its number only), rue Sainte-Croix n°2, 4 and 6 (the
+    # Galley sheets), rue du Haut-Moulin n°10 (along its slanted side), rue de
+    # Perpignan n°1 (rue des Marmousets, struck out, under the drawing).
+    "right": "102 112 193 8167 8178 8268 8287 8288",
+    # Place Dauphine n°12 (the quai des Lunettes on the right), quai de
+    # l'Horloge n°81 (the Pont-Neuf under), rue de Constantine n°2 (matched by
+    # its door on the ruelle des Deux-Ermites, written on the left), rue du
+    # Haut-Moulin n°13 (the rue de la Lanterne under) and n°8/6.
+    "left": "105 143 8162 8175 8179",
+    # Written upside down above the drawing: quai des Orfèvres n°74 and n°76
+    # (the place Dauphine under), rue de Harlay n°2.
+    "top": "103 137 196",
+}
+WRITTEN_SIDE = {plan: side for side, plans in WRITTEN_SIDES.items() for plan in plans.split()}
+# Degrees from the bottom of the sheet to each side, the way `front_off` turns.
+SIDE_ANGLE = {"bottom": 0.0, "right": 90.0, "top": 180.0, "left": 270.0}
 # Slides within 1% of the drawing's area of the best count as tied (`best_shift`).
 SLIDE_TIE = 0.01
 
@@ -1329,6 +1367,49 @@ def corner_turn(outline_px, parcel_m, fit: Fit, streets: dict) -> Fit | None:
     return best
 
 
+def label_turn(outline_px, parcel_m, fit: Fit, front_at, side: str | None) -> Fit | None:
+    """The fit turned by a quarter or half turn, so that the side of the sheet
+    its street is written on (`side`, see WRITTEN_SIDES) faces its address
+    point (`front_at`, metres).
+
+    When that side faces away from the point by more than FRONT_WITHIN, each
+    other quarter turn (refined within 3°, then checked by `straighten`) that
+    overlaps the parcel within HALF_TURN_TIE of the fit and brings the side
+    within FRONT_WITHIN of the point is tried; the one that overlaps most is
+    returned. None otherwise.
+    """
+    from shapely.affinity import rotate, scale, translate
+
+    if side not in SIDE_ANGLE or front_at is None or front_at.is_empty:
+        return None
+    base = to_math(outline_px)
+    off = front_off(fit.angle + SIDE_ANGLE[side], place(base, fit).centroid, front_at)
+    if off is None or off <= FRONT_WITHIN:
+        return None
+    o = scale(base, xfact=fit.scale, yfact=fit.scale, origin=(0, 0))
+    pc = parcel_m.centroid
+
+    def at(angle: float):
+        g = rotate(o, angle, origin=(0, 0))
+        c = g.centroid
+        g = translate(g, pc.x - c.x, pc.y - c.y)
+        union = g.union(parcel_m).area
+        return (g.intersection(parcel_m).area / union if union else 0.0), pc.x - c.x, pc.y - c.y, angle
+
+    best = None
+    for q in (90, 180, 270):
+        iou, dx, dy, angle = max(at((fit.angle + q + k / 4) % 360) for k in range(-12, 13))
+        if iou < fit.iou - HALF_TURN_TIE:
+            continue
+        twin = straighten(outline_px, parcel_m, Fit(scale=fit.scale, angle=angle, dx=dx, dy=dy, iou=round(iou, 3)))
+        if twin is None or twin.iou < fit.iou - HALF_TURN_TIE:
+            continue
+        off = front_off(twin.angle + SIDE_ANGLE[side], place(base, twin).centroid, front_at)
+        if off is not None and off <= FRONT_WITHIN and (best is None or twin.iou > best.iou):
+            best = twin
+    return best
+
+
 def sheet_m_per_px(long_cm: float | None, scale: float, long_px: int) -> float | None:
     """Metres on the ground per pixel of the scan, from the paper's long side and the sheet's scale."""
     return long_cm / 100 * scale / long_px if long_cm and long_px else None
@@ -1674,7 +1755,7 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
 
     out_dir = CACHE / "plans"
     out_dir.mkdir(parents=True, exist_ok=True)
-    features, stats = [], {"no parcel match": 0, "no drawing found": 0, "poor fit": 0, "traced": 0, "image missing": 0, "wrong scale": 0, "turned": 0, "turned back": 0, "ink read in part": 0, "open yard": 0, "own scale": 0, "scan of another house": 0, "thin lines": 0, "grey wash": 0, "grey walls": 0, "half turned": 0, "corner turned": 0, "pale rooms": 0, "whole drawing": 0, "ink yards": 0}
+    features, stats = [], {"no parcel match": 0, "no drawing found": 0, "poor fit": 0, "traced": 0, "image missing": 0, "wrong scale": 0, "turned": 0, "turned back": 0, "ink read in part": 0, "open yard": 0, "own scale": 0, "scan of another house": 0, "thin lines": 0, "grey wash": 0, "grey walls": 0, "half turned": 0, "corner turned": 0, "label turned": 0, "pale rooms": 0, "whole drawing": 0, "ink yards": 0}
     for p in plans:
         if p.id not in matches or any(pid not in parcels for pid in matches[p.id][0]):
             stats["no parcel match"] += 1
@@ -1694,10 +1775,10 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
                 stats["image missing"] += 1
                 continue
 
-        def front_of(fit: Fit, outline) -> float | None:
-            """Degrees between the way the fitted drawing's bottom faces and its address point."""
+        def front_of(fit: Fit, outline, side: str = "bottom") -> float | None:
+            """Degrees between the way one side of the fitted drawing faces (its bottom unless said) and its address point."""
             pt = front_point(p.id)
-            off = front_off(fit.angle, place(to_math(outline), fit).centroid, pt) if pt is not None else None
+            off = front_off(fit.angle + SIDE_ANGLE[side], place(to_math(outline), fit).centroid, pt) if pt is not None else None
             return round(off) if off is not None else None
 
         def try_reading(seg, counts: Counter, walled: bool = False) -> dict | None:
@@ -1717,7 +1798,8 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
                 )
 
             fit = register(outline, parcels[pid])
-            placed, half_turned, corner_turned = "overlap", False, False
+            placed, half_turned, corner_turned, label_turned = "overlap", False, False, False
+            side = WRITTEN_SIDE.get(p.id)
             if drawing == SEGMENT_GREY:
                 # A grey reading is the washed rooms alone: the stairs and
                 # passages left white are not in it, so fitting it by areas
@@ -1764,7 +1846,7 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
                     sheet_m = straight.scale * max(prop_mask.shape[:2])
                     scale = fitted_scale(sheet_m, p.long_cm)
                 fit = straight
-                if placed == "overlap":
+                if placed == "overlap" and side in (None, "bottom"):
                     turned = half_turn(outline, parcels[pid], fit, front_point(p.id))
                     if turned is not None:
                         fit, half_turned = turned, True
@@ -1774,6 +1856,11 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
                         if turned is not None:
                             fit, corner_turned = turned, True
                             counts["corner turned"] += 1
+                if placed == "overlap" and not (half_turned or corner_turned):
+                    turned = label_turn(outline, parcels[pid], fit, front_point(p.id), side)
+                    if turned is not None:
+                        fit, label_turned = turned, True
+                        counts["label turned"] += 1
             if fit.turned_back and drawing == SEGMENT_INK:
                 # A reading of the ink walls that fits only once turned back is
                 # rejected. When the walls on one side are too pale or broken to
@@ -1838,6 +1925,7 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
                         "turned_back": fit.turned_back or None,
                         "half_turned": half_turned or None,
                         "corner_turned": corner_turned or None,
+                        "label_turned": label_turned or None,
                         "placed": placed,
                         "inside": fit.inside,
                         "covered": fit.covered,
@@ -1845,6 +1933,9 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
                         "ways": fit.ways if placed != "overlap" else None,
                         "way_by": fit.way_by,
                         "front_off": front_of(fit, outline),
+                        # The side the sheet writes its street on, and how far it faces from the point.
+                        "written_side": side,
+                        "written_off": front_of(fit, outline, side) if side else None,
                         "built_share": round(footprint.area / parcels[pid].area, 2),
                         "wash_share": wash_share,
                     }
