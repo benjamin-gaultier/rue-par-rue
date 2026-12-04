@@ -1,7 +1,8 @@
 ---
 stream: cite1836
 priority: 3
-status: open
+status: done
+done: 2026-12-04, PR #78: the walled area of an ink sheet is cut into parts along its ink, and a part of 12 m² or more that the block atlas marks as a yard for 60% or more is left out: 8 sheets lose their yards (rue Chanoinesse n°16 0.96 → 0.45 of its parcel, atlas 0.45; n°8, 14, 18, 20 0.95–0.99 → 0.63–0.72), IoU with the atlas 0.41–0.83 → 0.59–0.87, the rue de la Pelleterie and Juiverie sheets unchanged, 150 traced; follow-ups in cite1836-ink-paper-in-outline and cite1836-chanoinesse-10-half
 added: 2026-12-02
 needs: [cite1836-ink-neighbours]
 ---

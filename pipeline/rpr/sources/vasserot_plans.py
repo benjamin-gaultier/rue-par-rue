@@ -580,6 +580,21 @@ WALLED_LIGHT = 90
 """With `pale_rooms(grey=True)`, pixels this much darker than the paper are
 ink, left out of the average: a grey wash is 15 to 75 below the paper."""
 
+YARD_INK = 60
+"""For `ink_rooms`, pixels this much darker than the paper in L* are the walls
+and lines that part the rooms (as in `ink_walls`)."""
+YARD_GAP = 9
+"""The lines are grown by this many px before the rooms are told apart, which
+closes the gaps of a dotted line and of a narrow door."""
+YARD_MIN_SHARE = 0.04
+"""Only the parts of a walled area that cover this share of it or more are
+weighed as yards: a room or a stair is smaller."""
+YARD_ATLAS = 0.6
+"""A part of an ink drawing is a yard when the block atlas marks this share of
+it, once placed, as a yard (`ink_yards`)."""
+YARD_MIN_M2 = 12.0
+"""…and when it covers this many m² or more once placed."""
+
 PALE_WINDOW = 21
 """`pale_rooms` averages redness over a square this wide (px, at 2,000 px a
 sheet): wider than a wall, narrower than a room."""
@@ -979,6 +994,57 @@ def pale_rooms(path: Path, prop_mask, built_mask, grey: bool = False):
         if hierarchy[0][i][3] != -1 and cv2.contourArea(c) < 0.015 * total:
             cv2.drawContours(built, [c], -1, 255, thickness=-1)
     return built
+
+
+def ink_rooms(path: Path, prop_mask) -> list:
+    """The large parts an ink drawing's walls and lines divide its walled area into.
+
+    An ink sheet is read from its walls, and the area they close is the
+    footprint, yards included: rue Chanoinesse n°16 (plan 8088) writes
+    "jardin", "1re cour" and "2e cour" inside its walls. Each part is the
+    light area left between the ink grown by YARD_GAP px, grown back, as a
+    mask; only the parts of YARD_MIN_SHARE of the walled area or more are
+    returned. Which of them are yards is for `ink_yards`.
+    """
+    import cv2
+    import numpy as np
+
+    img = cv2.imread(str(path))
+    if img is None:
+        return []
+    L = cv2.cvtColor(img, cv2.COLOR_BGR2LAB)[..., 0].astype(np.int16)
+    ink = (L < int(np.median(L)) - YARD_INK).astype(np.uint8) * 255
+    grown = cv2.dilate(ink, np.ones((YARD_GAP, YARD_GAP), np.uint8))
+    light = ((grown == 0) & (prop_mask > 0)).astype(np.uint8)
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(light, 4)
+    area = int((prop_mask > 0).sum())
+    back = np.ones((YARD_GAP, YARD_GAP), np.uint8)
+    parts = []
+    for i in range(1, n):
+        if stats[i, cv2.CC_STAT_AREA] >= YARD_MIN_SHARE * area:
+            part = cv2.dilate((labels == i).astype(np.uint8) * 255, back)
+            part[prop_mask == 0] = 0
+            parts.append(part)
+    return parts
+
+
+def ink_yards(parts, atlas_yards) -> list:
+    """The placed parts of an ink drawing (`ink_rooms`) that are yards.
+
+    A part is a yard when it covers YARD_MIN_M2 or more and the block atlas
+    marks YARD_ATLAS of it or more as a yard. The sheet gives the shape; the
+    atlas only tells a yard from a large room, which the ink alone cannot:
+    the yards are closed by the same walls and dotted lines as the rooms.
+    """
+    if atlas_yards is None or atlas_yards.is_empty:
+        return []
+    yards = []
+    for part in parts:
+        if part.is_empty or part.area < YARD_MIN_M2:
+            continue
+        if part.intersection(atlas_yards).area >= YARD_ATLAS * part.area:
+            yards.append(part)
+    return yards
 
 
 def mask_polygons(mask, simplify_px: float = 2.0):
@@ -1573,11 +1639,16 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
     from shapely.strtree import STRtree
 
     wgs_to_l93 = Transformer.from_crs(4326, 2154, always_xy=True).transform
-    atlas, _ = load_atlas(CACHE, AREAS[area]["bbox"], wgs_to_l93, log)
+    atlas, atlas_yards = load_atlas(CACHE, AREAS[area]["bbox"], wgs_to_l93, log)
     atlas_tree = STRtree(atlas)
+    yards_tree = STRtree(atlas_yards)
 
     def atlas_part(parcel):
         near = [atlas[i] for i in atlas_tree.query(parcel)]
+        return unary_union(near).intersection(parcel) if near else None
+
+    def atlas_yard(parcel):
+        near = [atlas_yards[i] for i in yards_tree.query(parcel)]
         return unary_union(near).intersection(parcel) if near else None
 
     def front_point(plan_id: str):
@@ -1603,7 +1674,7 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
 
     out_dir = CACHE / "plans"
     out_dir.mkdir(parents=True, exist_ok=True)
-    features, stats = [], {"no parcel match": 0, "no drawing found": 0, "poor fit": 0, "traced": 0, "image missing": 0, "wrong scale": 0, "turned": 0, "turned back": 0, "ink read in part": 0, "open yard": 0, "own scale": 0, "scan of another house": 0, "thin lines": 0, "grey wash": 0, "grey walls": 0, "half turned": 0, "corner turned": 0, "pale rooms": 0, "whole drawing": 0}
+    features, stats = [], {"no parcel match": 0, "no drawing found": 0, "poor fit": 0, "traced": 0, "image missing": 0, "wrong scale": 0, "turned": 0, "turned back": 0, "ink read in part": 0, "open yard": 0, "own scale": 0, "scan of another house": 0, "thin lines": 0, "grey wash": 0, "grey walls": 0, "half turned": 0, "corner turned": 0, "pale rooms": 0, "whole drawing": 0, "ink yards": 0}
     for p in plans:
         if p.id not in matches or any(pid not in parcels for pid in matches[p.id][0]):
             stats["no parcel match"] += 1
@@ -1722,6 +1793,18 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
             if footprint.is_empty:
                 counts["poor fit"] += 1
                 return None
+            ink_share, yards = None, 0
+            if drawing == SEGMENT_INK:
+                # The walls close the yards too: leave out the parts of the
+                # walled area that the block atlas marks as yards (`ink_yards`).
+                parts = [mask_polygons(m, 2.0) for m in ink_rooms(img, prop_mask)]
+                placed_parts = [place(to_math(g), fit).intersection(parcels[pid].buffer(0.5)) for g in parts if g is not None]
+                found = ink_yards(placed_parts, atlas_yard(parcels[pid]))
+                if found:
+                    ink_share = round(footprint.area / parcels[pid].area, 2)
+                    footprint = footprint.difference(unary_union(found))
+                    yards = len(found)
+                    counts["ink yards"] += 1
             wash_share = None
             if (drawing == SEGMENT_PINK and not walls_only) or walled:
                 # The fit is made with the plainly pink rooms; the footprint
@@ -1764,7 +1847,9 @@ def trace(area: str = "cite", log: Callable[[str], Any] = print, limit: int | No
                         "front_off": front_of(fit, outline),
                         "built_share": round(footprint.area / parcels[pid].area, 2),
                         "wash_share": wash_share,
-                    },
+                    }
+                    # The share the walled area covered, and the yards left out of it.
+                    | ({"ink_share": ink_share, "yards": yards} if yards else {}),
                     "geometry": mapping(transform(l93_to_wgs, footprint)),
                 }
             )
