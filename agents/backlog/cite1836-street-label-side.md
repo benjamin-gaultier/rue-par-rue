@@ -1,7 +1,8 @@
 ---
 stream: cite1836
 priority: 3
-status: open
+status: done
+done: 2026-12-04, PR #79 — the side each of the 150 traced sheets writes its street on read by eye (134 bottom, 8 right, 5 left, 3 top); fits turned so that side faces the point within HALF_TURN_TIE: rue de la Lanterne n°14 et 16 turned (89° → 4°), rue de Perpignan n°1 by this rule instead of as a corner; written sides facing away by more than 45°: 18 → 8; rue Basse-des-Ursins n°17 and quai des Orfèvres n°18 overlap too poorly turned (cite1836-turn-past-tie); 150 traced
 added: 2026-12-03
 needs: [cite1836-quarter-turned-fits]
 ---
