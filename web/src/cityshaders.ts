@@ -661,16 +661,19 @@ float worn(float u, float z, float eave, float seed, float detail) {
   vec2 q = vec2(u, z) + seed * 37.0;
   float fine = noise(q * 5.0);
   // Damp from below: its top wanders between about 0.8 and 2 m, frayed at the edge.
-  float top = 0.8 + 1.2 * noiseRow(q.x * 0.45, 3.0) + 0.3 * noise(q * vec2(2.6, 1.4));
+  float top = 0.8 + 1.2 * noiseRow(q.x * 0.45, 3.0) + 0.25 * noiseRow(q.x * 2.6, 5.0) + 0.15 * detail * fine;
   float damp = 1.0 - smoothstep(top - 0.5, top + 0.08, z);
   float w = 1.0 - damp * (0.3 + 0.18 * (1.0 - smoothstep(0.0, 0.6, z)));
-  // Water marks: long, ragged, dark runs, a metre wide or less and several metres tall, more of
-  // them under the eave, where the soot and rain hang. Crisp enough to read from down the street.
-  float n = noiseRow(q.x * 0.8, 9.0);
-  float hang = 1.0 - smoothstep(-0.4, 0.0, eave - z - (0.8 + 7.0 * n * n) - 0.6 * fine);
-  float run = noise(vec2(q.x * 0.9, q.y * 0.12)) + 0.35 * noise(q * vec2(2.6, 0.5));
-  float mark = smoothstep(0.78, 0.86, run + 0.18 * hang);
-  w *= 1.0 - 0.26 * mark - 0.18 * hang;
+  // Each wall has its own rhythm, so distant houses do not line their marks up into stripes.
+  float fq = 0.65 + 0.7 * fract(seed * 7.31);
+  // Soot hanging from the eave in broad, ragged tongues two to four metres wide, and long dark
+  // water marks, a metre wide or less, more of them under the eave. The tongues carry the wear
+  // at a distance; the marks fade out there, where they would line up into stripes.
+  float n = noiseRow(q.x * 0.35 * fq, 9.0);
+  float hang = 1.0 - smoothstep(-0.6, 0.0, eave - z - (0.8 + 9.0 * n * n) - 0.6 * detail * fine);
+  float run = noise(vec2(q.x * 0.9 * fq, q.y * 0.12)) + 0.2 * fine;
+  float mark = smoothstep(0.7, 0.78, run + 0.15 * hang);
+  w *= 1.0 - 0.26 * detail * mark - 0.26 * hang;
   // Patches with square edges, one cell in seven, in rows that do not line up.
   vec2 cs = vec2(2.3, 1.7);
   float row = floor(q.y / cs.y);
@@ -681,7 +684,7 @@ float worn(float u, float z, float eave, float seed, float detail) {
     * step(0.86, r) * step(0.8, z) * step(z, eave - 0.6) * detail;
   w *= 1.0 + patchy * (r > 0.94 ? -0.26 : 0.12);
   // A slow, tall unevenness, from house to house and bay to bay, and a fine mottle.
-  w *= 0.78 + 0.42 * noise(vec2(q.x * 0.4, q.y * 0.09));
+  w *= 0.74 + 0.48 * noise(vec2(q.x * 0.3 * fq, q.y * 0.08));
   return w * (0.95 + 0.1 * detail * fine);
 }
 
