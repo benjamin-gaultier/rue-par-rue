@@ -1,7 +1,8 @@
 ---
 stream: look
 priority: 4
-status: open
+status: done
+done: 2026-12-04, PR #80: bare patches are rounded rubble lumps in thick mortar and the toothing stones are taller and duller; judges 3 of 3 on 1865-chanoinesse in both rounds, none names brick; party-waiting 1293 → 1275 slots. The tiling the judges list there is on main too (soot tongues): see look-soot-rhythm-on-wide-walls
 added: 2026-12-02
 needs: []
 ---

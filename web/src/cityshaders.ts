@@ -1170,20 +1170,30 @@ float scar(float u, float z, float L, float h, float roofZ, int bid, uint hW, fl
 float seam(float x, float p, float a) { return 1.0 - smoothstep(0.01, 0.03 + a, (0.5 - abs(fract(x / p) - 0.5)) * p); }
 vec3 waiting(vec3 col, float u, float z, float L, float eave, vec2 aa, float detail) {
   float grey = dot(col, vec3(0.3, 0.4, 0.3));
-  float wz = z + 0.08 * noise(vec2(u * 2.3, z));
+  // Where the render is off: rubble, lumps of limestone of every size set in thick lime mortar,
+  // in courses that wander. One lump per cell of a row, each its own size, height, place and tone.
+  float wn = noise(vec2(u * 1.1, z * 0.6));
+  float wz = z + 0.14 * wn;
   float c = floor(wz / 0.24);
-  float w = 0.3 + 0.4 * hash(vec2(c, 7));
-  float bu = u + 0.37 * c + 0.1 * noise(vec2(u, z * 3.1));
-  float joint = max(seam(wz, 0.24, aa.y), seam(bu, w, aa.x));
+  float w = 0.22 + 0.3 * hash(vec2(c, 7));
+  float bu = u + 0.43 * c + 0.25 * wn;
+  vec2 cell = vec2(floor(bu / w), c);
+  float r0 = hash(cell);
+  vec2 rh = vec2(r0, fract(r0 * 57.3));
+  vec2 hs = vec2(w, 0.24) * (0.26 + 0.22 * rh);
+  vec2 p = (vec2(fract(bu / w), fract(wz / 0.24)) - 0.5) * vec2(w, 0.24) - (rh - 0.5) * (vec2(w, 0.24) * 0.5 - hs);
+  float d = length(max(abs(p) - hs + 0.05, 0.0)) - 0.05 + 0.02 * sin(z * 29.0 + u * 21.0 + 6.0 * r0);
+  float lump = 1.0 - smoothstep(-0.01, 0.01 + aa.x, d);
+  vec3 rock = mix(vec3(0.82, 0.78, 0.7), vec3(0.98, 0.9, 0.76), fract(r0 * 13.7)) * (0.82 + 0.22 * r0);
   float bare = smoothstep(0.86, 0.9, noise(vec2(u * 0.4, z * 0.55) + 5.0) + 0.2 * noise(vec2(u, z) * 1.3)) * detail;
-  col = mix(col, grey * vec3(0.9, 0.85, 0.76) * (0.65 + 0.45 * hash(vec2(floor(bu / w), c))) * (1.0 - 0.2 * joint), bare);
+  col = mix(col, grey * mix(vec3(0.98, 0.94, 0.86), rock, lump), bare);
   float e = min(u, L - u);
-  float k = floor(z / 0.36);
-  float reach = mod(k, 2.0) < 0.5 ? 0.8 : 0.4;
+  float k = floor(z / 0.5);
+  float reach = mod(k, 2.0) < 0.5 ? 0.9 : 0.45;
   float top = step(z, eave - 0.3);
   float stone = (1.0 - smoothstep(reach - aa.x, reach + aa.x, e)) * top;
-  vec3 cut = grey * vec3(1.32, 1.27, 1.16) * (0.9 + 0.18 * hash(vec2(k, step(u + u, L))));
-  col = mix(col, cut * (1.0 - 0.45 * seam(z, 0.36, aa.y)), stone);
+  vec3 cut = grey * vec3(1.16, 1.12, 1.03) * (0.86 + 0.2 * hash(vec2(k, step(u + u, L))));
+  col = mix(col, cut * (1.0 - 0.3 * seam(z, 0.5, aa.y)), stone);
   col *= 1.0 - 0.35 * (1.0 - smoothstep(0.0, 0.08 + aa.x, e - reach)) * step(reach, e) * top;
   float r = hash(floor(vec2(u / 1.7 + 0.35, z / 1.5)));
   vec2 h = vec2(fract(u / 1.7 + 0.35) * 1.7 - 0.9 * r, fract(z / 1.5) * 1.5 - 0.2 * r);
