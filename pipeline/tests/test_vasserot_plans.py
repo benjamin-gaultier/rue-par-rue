@@ -607,3 +607,35 @@ def test_pale_rooms_reads_pale_rooms_and_walls_but_not_a_white_yard(tmp_path):
     assert built[300, 300] and built[600, 200]  # the walls round them
     assert not built[600, 350]  # the yard
     assert not built[200, 300]  # nothing outside the property
+
+
+def test_ink_rooms_parts_a_walled_area_along_its_walls_and_dotted_lines(tmp_path):
+    import numpy as np
+
+    def draw(cv2, img):
+        cv2.rectangle(img, (200, 300), (400, 700), (30, 30, 30), 9)
+        cv2.line(img, (200, 400), (400, 400), (30, 30, 30), 9)  # the back building
+        cv2.line(img, (300, 300), (300, 400), (30, 30, 30), 9)  # two rooms in it
+        for x in range(200, 400, 10):  # the yard closed by a dotted line (rue Chanoinesse n°20)
+            cv2.line(img, (x, 600), (x + 4, 600), (30, 30, 30), 2)
+        cv2.rectangle(img, (390, 690), (395, 695), (30, 30, 30), -1)  # a speck: too small to weigh
+
+    path = _sheet(tmp_path, draw)
+    prop = np.zeros((1000, 700), np.uint8)
+    prop[296:705, 196:405] = 255
+    parts = vp.ink_rooms(path, prop)
+    hits = [(p[350, 250] > 0, p[350, 350] > 0, p[500, 300] > 0, p[650, 300] > 0) for p in parts]
+    # The two back rooms, the yard and the front room, each a part of its own.
+    assert sorted(hits) == sorted([(True, False, False, False), (False, True, False, False), (False, False, True, False), (False, False, False, True)])
+    assert all(not p[200, 300] for p in parts)  # nothing outside the walled area
+
+
+def test_ink_yards_keeps_the_large_parts_the_atlas_marks_as_yards():
+    yard = Polygon([(0, 0), (10, 0), (10, 8), (0, 8)])
+    room = Polygon([(0, 8), (10, 8), (10, 16), (0, 16)])
+    light_well = Polygon([(10, 0), (13, 0), (13, 3), (10, 3)])
+    atlas_yards = Polygon([(-1, -1), (14, -1), (14, 9), (-1, 9)])
+    # The room overlaps the atlas's yard by 1 m in 8: it stays built.
+    assert vp.ink_yards([yard, room, light_well], atlas_yards) == [yard]
+    assert vp.ink_yards([yard], None) == []
+    assert vp.ink_yards([yard], Polygon()) == []
