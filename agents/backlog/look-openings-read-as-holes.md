@@ -1,7 +1,8 @@
 ---
 stream: look
 priority: 3
-status: open
+status: blocked
+blocked: owner — PR #70 wins 5 target shots (licorne, saint-christophe, haut-moulin, 1865-chanoinesse, colombe) and loses none, truth passes, no slot growth; but 1790-chanoinesse, one of the three aimed shots, is a 3-way "same" (an open square where the windows are small and far). Merge #70 as it is, or drop 1790-chanoinesse from the aims?
 added: 2026-11-30
 needs: [look-light-and-dark]
 ---

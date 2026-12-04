@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canvasFilter, periodLabel, periodLook, printFilter, printTables } from './periodlook'
+import { canvasFilter, OLD_WINDOWS_UNTIL, periodLabel, periodLook, printFilter, printTables, windowLook } from './periodlook'
 
 describe('periodLook', () => {
   it('follows the photographs of each period', () => {
@@ -87,5 +87,33 @@ describe('periodLook', () => {
     expect(svg).toContain('values="0.1 0.3 0.6 0 0 0.1 0.3 0.6 0 0 0.1 0.3 0.6 0 0 0 0 0 1 0"')
     expect(svg).toContain(`feFuncG type="table" tableValues="${printTables(look.print!)[1].join(' ')}"`)
     expect(canvasFilter(look)).toBe('url(#period-albumen) blur(0.5px)')
+  })
+})
+
+describe('windowLook', () => {
+  it('keeps the model windows without the look, and from Atget on', () => {
+    const model = windowLook(1836, 0)
+    // mix(dark, sky, 0.25 + 0.5 * fresnel), as the shaders drew it before.
+    expect(model.paneBase.map((v) => +v.toFixed(3))).toEqual([0.2, 0.235, 0.27])
+    expect(model.paneGain.map((v) => +v.toFixed(3))).toEqual([0.2, 0.23, 0.26])
+    expect(model.frame).toEqual([0.9, 0.88, 0.82])
+    expect(model.fan).toBe(0.8)
+    expect(model.fanBack).toEqual([0.12, 0.13, 0.15])
+    expect(windowLook(1900, 0.8)).toEqual(model)
+    expect(windowLook(OLD_WINDOWS_UNTIL, 1)).toEqual(model)
+  })
+
+  it('darkens the panes and greys the frames of the old streets', () => {
+    const model = windowLook(1836, 0)
+    const old = windowLook(1836, 1)
+    for (let i = 0; i < 3; i++) {
+      expect(old.paneBase[i]).toBeLessThan(model.paneBase[i] * 0.6)
+      expect(old.paneBase[i] + old.paneGain[i]).toBeLessThan(model.paneBase[i] + model.paneGain[i])
+      expect(old.frame[i]).toBeLessThan(0.65)
+    }
+    expect(old.fan).toBeLessThan(model.fan)
+    // The fanlight grille shows against a grey about as light as the model's glass.
+    expect(old.fanBack[0]).toBeGreaterThan(model.fanBack[0] * (1 - model.fan) + model.paneBase[0] * model.fan)
+    expect(windowLook(1865, 0.5).paneBase[0]).toBeCloseTo((model.paneBase[0] + old.paneBase[0]) / 2)
   })
 })
