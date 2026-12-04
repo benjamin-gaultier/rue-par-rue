@@ -666,11 +666,12 @@ float worn(float u, float z, float eave, float seed, float detail) {
   float w = 1.0 - damp * (0.3 + 0.18 * (1.0 - smoothstep(0.0, 0.6, z)));
   // Each wall has its own rhythm, so distant houses do not line their marks up into stripes.
   float fq = 0.65 + 0.7 * fract(seed * 7.31);
-  // Soot hanging from the eave in broad, ragged tongues two to four metres wide, and long dark
-  // water marks, a metre wide or less, more of them under the eave. The tongues carry the wear
-  // at a distance; the marks fade out there, where they would line up into stripes.
+  // Soot hanging from the eave in broad, ragged tongues two to four metres wide, most of the way down
+  // a tall wall, and long dark water marks, a metre wide or less, more of them under the
+  // eave. The tongues carry the wear at a distance; the marks fade out there, where they would
+  // line up into stripes.
   float n = noiseRow(q.x * 0.35 * fq, 9.0);
-  float hang = 1.0 - smoothstep(-0.6, 0.0, eave - z - (0.8 + 9.0 * n * n) - 0.6 * detail * fine);
+  float hang = 1.0 - smoothstep(-0.6, 0.0, eave - z - (0.8 + max(9.0, 0.8 * eave) * n * n) - 0.6 * detail * fine);
   float run = noise(vec2(q.x * 0.9 * fq, q.y * 0.12)) + 0.2 * fine;
   float mark = smoothstep(0.7, 0.78, run + 0.15 * hang);
   w *= 1.0 - 0.26 * detail * mark - 0.26 * hang;
