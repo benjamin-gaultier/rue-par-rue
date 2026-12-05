@@ -1,7 +1,8 @@
 ---
 stream: look
 priority: 4
-status: open
+status: done
+done: 2026-12-05, PR #81: the even stripes were the water marks, not the tongues; on waiting walls the damp's noise now sets how far down each stretch's marks reach; judges 3 of 3 on 1865-chanoinesse (walls 2 → 3), guard 1900-arcole same; party-waiting 1275 → 1269 slots. All three judges still list tiling there, on main too: see look-tiling-in-chanoinesse
 added: 2026-12-04
 needs: [look-wear-runs-down-and-up]
 ---
