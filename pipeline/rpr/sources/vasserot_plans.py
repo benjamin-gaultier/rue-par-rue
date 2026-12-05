@@ -554,6 +554,29 @@ OPEN_SHARE = 0.6
 # The thin lines that may close it are looked for in the drawing's box grown by
 # this share of its size (`thin_lines`).
 THIN_BOX_GROW = 0.03
+# The hull of an open drawing takes in the blank paper beside it: the
+# triangle below a wing that steps in (rue Chanoinesse n°16, plan 8088), and
+# the strips that the street's and the neighbours' lines, ruled on past the
+# drawing's corners, add on its sides (n°12 and n°8, plans 8090 and 8092).
+# `drawn_hull` first drops the lines that end free within SPUR_PX px (they
+# run 40 to 90 px past the corners on these sheets), once dashes DASH_JOIN px
+# apart are joined, then keeps the part of the hull with the drawing's ink on
+# at least HULL_SIDES of its four sides: a yard left open on one side keeps
+# its three walls, paper beside a wing has ink on two sides at most.
+SPUR_PX = 150
+DASH_JOIN = 7
+SPUR_NEAR = 15
+# A piece joined to nothing whose ink is this many px wide on average (its
+# pixels over its skeleton's) is a pier and is kept; the ruled lines are 2 to
+# 3 px wide, the walls 9 or more.
+PIER_WIDTH = 5
+HULL_SIDES = 3
+# When that keeps less than this share of the hull, the drawing is open on
+# two sides, a corner house drawn open onto both its streets (quai des
+# Orfèvres n°76 onto the place Dauphine and the Pont-Neuf, plan 196, keeps
+# 0.47 of the hull its ruled lines included), and that hull is taken whole.
+# The sheets cut only by paper keep 0.63 to 0.98 of it.
+HULL_KEEP = 0.55
 # A drawing's walls are often broken into several clusters by its windows,
 # doors and shop fronts, joined only by thin lines. `drawing_walls` joins the
 # clusters that the sheet's dark ink, grown by WHOLE_JOIN px, links to the
@@ -826,15 +849,148 @@ def drawing_walls(walls, dark, seed):
     return keep, tuple(int(v) for v in cv2.boundingRect(keep))
 
 
-def walled_area(walls, dark=None, box=None):
+def line_ends(s):
+    """The pixels of a 1 px skeleton where a line ends: their neighbours form one arc of three or fewer."""
+    import numpy as np
+
+    p = np.pad(s, 1)
+    h, w = s.shape
+    ring = [p[1 + dy : 1 + dy + h, 1 + dx : 1 + dx + w] for dy, dx in ((-1, 0), (-1, 1), (0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1))]
+    b = sum(ring)
+    a = sum(((ring[i] == 0) & (ring[(i + 1) % 8] == 1)).astype(np.uint8) for i in range(8))
+    return (s == 1) & (b <= 3) & (a <= 1)
+
+
+def skeleton(mask):
+    """The 1 px skeleton of a mask (Zhang and Suen's thinning), as a 0/1 array."""
+    import numpy as np
+
+    img = np.pad((mask > 0).astype(np.uint8), 1)
+    while True:
+        changed = False
+        for step in (0, 1):
+            p2, p3, p4 = img[:-2, 1:-1], img[:-2, 2:], img[1:-1, 2:]
+            p5, p6, p7 = img[2:, 2:], img[2:, 1:-1], img[2:, :-2]
+            p8, p9 = img[1:-1, :-2], img[:-2, :-2]
+            ring = [p2, p3, p4, p5, p6, p7, p8, p9, p2]
+            b = p2 + p3 + p4 + p5 + p6 + p7 + p8 + p9
+            a = sum(((ring[i] == 0) & (ring[i + 1] == 1)).astype(np.uint8) for i in range(8))
+            if step == 0:
+                c = (p2 * p4 * p6 == 0) & (p4 * p6 * p8 == 0)
+            else:
+                c = (p2 * p4 * p8 == 0) & (p2 * p6 * p8 == 0)
+            drop = (img[1:-1, 1:-1] == 1) & (b >= 2) & (b <= 6) & (a == 1) & c
+            if drop.any():
+                img[1:-1, 1:-1][drop] = 0
+                changed = True
+        if not changed:
+            return img[1:-1, 1:-1]
+
+
+def drop_spurs(lines, length: int = SPUR_PX):
+    """`lines` without the lines that end free within `length` px.
+
+    The skeleton's free ends are eaten `length` px back, the lines still
+    longer grown back from where they were cut, and the ink more than
+    SPUR_NEAR px from what is left of the skeleton dropped. Walls joined at
+    both ends stay whole, and so do pieces joined to nothing.
+    """
+    import cv2
+    import numpy as np
+
+    ys, xs = np.nonzero(lines)
+    if len(xs) == 0:
+        return lines
+    y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+    skel = skeleton(lines[y0:y1, x0:x1])
+    s = skel.copy()
+    for _ in range(length):
+        ends = line_ends(s)
+        if not ends.any():
+            break
+        s[ends] = 0
+    grow = line_ends(s).astype(np.uint8)
+    k = np.ones((3, 3), np.uint8)
+    for _ in range(length):
+        more = (cv2.dilate(grow, k) & skel & (1 - s)) | grow
+        if (more == grow).all():
+            break
+        grow = more
+    kept = s | grow
+    # A thick piece eaten whole is a pier between two windows, joined to
+    # nothing: it stays. A thin one is a dash of a ruled line, or a word.
+    crop = lines[y0:y1, x0:x1] > 0
+    n, labels = cv2.connectedComponents(crop.astype(np.uint8), connectivity=8)
+    eaten = np.setdiff1d(np.arange(1, n), np.unique(labels[kept > 0]))
+    if len(eaten):
+        ink_px = np.bincount(labels[crop], minlength=n)
+        skel_px = np.bincount(labels[skel > 0], minlength=n)
+        piers = [i for i in eaten if ink_px[i] >= PIER_WIDTH * max(skel_px[i], 1)]
+        kept = kept | (np.isin(labels, piers) & (skel > 0)).astype(np.uint8)
+    cut = (skel & (1 - kept)).astype(np.uint8)
+    near = cv2.dilate(kept.astype(np.uint8), np.ones((2 * SPUR_NEAR + 1,) * 2, np.uint8))
+    spur = cv2.dilate(cut, np.ones((5, 5), np.uint8)) & (1 - near)
+    out = lines.copy()
+    out[y0:y1, x0:x1][spur > 0] = 0
+    return out
+
+
+def drawn_hull(lines, sides_ink=None):
+    """The area an open wall drawing encloses: its hull, less the blank paper.
+
+    The free-ending lines are dropped first (`drop_spurs`), then the hull is
+    kept where the drawing's ink lies on HULL_SIDES or more of a pixel's four
+    sides (left, right, above, below), unless that leaves less than HULL_KEEP
+    of the plain hull. `sides_ink`, when given, is more ink
+    that counts for the sides but not for the hull: the thin lines, when the
+    hull is the thick walls'. Returns a filled mask, or None.
+    """
+    import cv2
+    import numpy as np
+
+    def core(mask):
+        dashes = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((DASH_JOIN, DASH_JOIN), np.uint8))
+        return cv2.morphologyEx(drop_spurs(dashes), cv2.MORPH_CLOSE, np.ones((31, 31), np.uint8))
+
+    closed = core(lines)
+    contours, _ = cv2.findContours(closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if not contours:
+        return None
+    hull = np.zeros_like(lines)
+    cv2.drawContours(hull, [cv2.convexHull(max(contours, key=cv2.contourArea))], -1, 255, thickness=-1)
+    if sides_ink is not None:
+        closed = core(cv2.bitwise_or(lines, sides_ink))
+    ink = closed > 0
+    left = np.maximum.accumulate(ink, axis=1)
+    right = np.maximum.accumulate(ink[:, ::-1], axis=1)[:, ::-1]
+    above = np.maximum.accumulate(ink, axis=0)
+    below = np.maximum.accumulate(ink[::-1], axis=0)[::-1]
+    sides = left.astype(np.uint8) + right + above + below
+    keep = ((hull > 0) & (ink | (sides >= HULL_SIDES))).astype(np.uint8) * 255
+    contours, _ = cv2.findContours(keep, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if not contours:
+        return None
+    filled = np.zeros_like(lines)
+    cv2.drawContours(filled, [max(contours, key=cv2.contourArea)], -1, 255, thickness=-1)
+    whole = closed_shape(lines)
+    if whole is not None:
+        plain = np.zeros_like(lines)
+        cv2.drawContours(plain, [whole[1]], -1, 255, thickness=-1)
+        if (filled > 0).sum() < HULL_KEEP * (plain > 0).sum():
+            return plain
+    return filled
+
+
+def walled_area(walls, dark=None, box=None, thin: bool = True):
     """The area a wall drawing encloses: walls closed over door gaps, filled.
 
     When the walls leave the shape open (its outline covers less than
     OPEN_SHARE of its hull), the thin lines that join them inside the
-    drawing's box are added (`thin_lines`, when `dark` and `box` are given),
-    and failing that the convex hull is taken. The hull of an open drawing cuts
-    a diagonal through the rooms whose side was drawn thin: rue des Marmousets
-    n°15, rue de la Pelleterie n°9 and rue de Perpignan n°11 were read so.
+    drawing's box are added (`thin_lines`, when `dark` and `box` are given
+    and `thin`), and failing that the convex hull is taken, less the blank paper it takes
+    in (`drawn_hull`). The hull of an open drawing cuts a diagonal through the
+    rooms whose side was drawn thin: rue des Marmousets n°15, rue de la
+    Pelleterie n°9 and rue de Perpignan n°11 were read so.
     """
     import cv2
     import numpy as np
@@ -842,11 +998,20 @@ def walled_area(walls, dark=None, box=None):
     shape = closed_shape(walls)
     if shape is None:
         return None
+    lines, joined = walls, None
     if shape[2] < OPEN_SHARE and dark is not None and box is not None:
-        shape = closed_shape(thin_lines(walls, dark, box)) or shape
-    main, hull, share = shape
+        joined = thin_lines(walls, dark, box)
+        again = closed_shape(joined) if thin else None
+        if again is not None:
+            lines, shape = joined, again
+    main, _, share = shape
+    if share < OPEN_SHARE:
+        # A room whose outer side is drawn thin has the walls' ink on two
+        # sides only: the thin lines count as ink for the sides even when the
+        # hull is the walls' (rue Chanoinesse n°8, plan 8092).
+        return drawn_hull(lines, joined if lines is walls else None)
     filled = np.zeros_like(walls)
-    cv2.drawContours(filled, [hull if share < OPEN_SHARE else main], -1, 255, thickness=-1)
+    cv2.drawContours(filled, [main], -1, 255, thickness=-1)
     return filled
 
 
@@ -911,8 +1076,8 @@ def segment(path: Path, thin: bool = False, grey: bool = False, whole: bool = Fa
         walls = cv2.bitwise_or(ink_mask, cv2.bitwise_and(dark, inside))
         ink = (walls, (x, y, w, h), ink[2])
     if not grey and ink is not None and not touches_edge(ink[1], pink.shape):
-        dark = (L < paper_l - 60).astype(np.uint8) * 255 if thin else None
-        enclosed = walled_area(cv2.bitwise_and(walls, ink[0]), dark, ink[1])
+        dark = (L < paper_l - 60).astype(np.uint8) * 255
+        enclosed = walled_area(cv2.bitwise_and(walls, ink[0]), dark, ink[1], thin=thin)
         if enclosed is not None and (found is None or stray_mark(found[1], ink[1])):
             x, y, w, h = ink[1]
             pad = 10
