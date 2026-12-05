@@ -125,6 +125,74 @@ def test_segment_closes_an_ink_drawing_whose_side_is_drawn_thin(tmp_path):
     assert prop[500, 600] == 0
 
 
+def _lines(segments, shape=(1000, 800)):
+    cv2 = pytest.importorskip("cv2")
+    np = pytest.importorskip("numpy")
+    mask = np.zeros(shape, np.uint8)
+    for a, b, width in segments:
+        cv2.line(mask, a, b, 255, width)
+    return mask
+
+
+def test_drop_spurs_drops_lines_ruled_past_a_corner_and_keeps_the_walls():
+    mask = _lines(
+        [
+            ((200, 200), (500, 200), 11),
+            ((500, 200), (500, 700), 11),
+            ((500, 700), (200, 700), 11),
+            ((200, 700), (200, 200), 11),
+            ((500, 200), (580, 200), 3),  # the street's line ruled on past the corner
+            ((200, 450), (120, 450), 3),  # a neighbour's wall line
+            ((350, 700), (350, 950), 3),  # a line longer than SPUR_PX stays
+        ]
+    )
+    kept = vp.drop_spurs(mask)
+    assert kept[200, 560] == 0 and kept[450, 140] == 0
+    assert kept[200, 350] and kept[450, 500] and kept[700, 300] and kept[450, 200]
+    assert kept[900, 350]
+
+
+def test_drawn_hull_leaves_out_the_paper_beside_a_wing_that_steps_in():
+    # A house whose lower wing steps in on the right (rue Chanoinesse n°16),
+    # open at its street front: the hull cuts a triangle of paper.
+    mask = _lines(
+        [
+            ((200, 100), (600, 100), 11),
+            ((600, 100), (600, 400), 11),
+            ((600, 400), (400, 400), 11),
+            ((400, 400), (400, 900), 11),
+            ((400, 900), (330, 900), 11),
+            ((200, 900), (200, 100), 11),
+            ((200, 900), (260, 900), 11),  # the gateway left open
+        ]
+    )
+    filled = vp.drawn_hull(mask)
+    assert filled[700, 520] == 0  # the paper below the wing
+    assert filled[600, 300] and filled[250, 500] and filled[890, 300]
+
+
+def test_drawn_hull_keeps_a_yard_open_on_one_side_and_drops_ruled_lines():
+    # Rooms at the top and bottom, a yard between them open on the left
+    # (rue Chanoinesse n°12); the street's lines are ruled on past the right corners.
+    mask = _lines(
+        [
+            ((200, 100), (500, 100), 11),
+            ((500, 100), (500, 900), 11),
+            ((500, 900), (200, 900), 11),
+            ((200, 100), (200, 350), 11),
+            ((200, 350), (500, 350), 11),
+            ((200, 900), (200, 650), 11),
+            ((200, 650), (500, 650), 11),
+            ((500, 100), (600, 100), 3),
+            ((500, 900), (600, 900), 3),
+        ]
+    )
+    filled = vp.drawn_hull(mask)
+    assert filled[500, 300]  # the yard
+    ys, xs = (filled > 0).nonzero()
+    assert xs.max() < 530  # the lines ran on to 600: no strip of paper on the right
+
+
 def test_segment_reads_whole_a_drawing_whose_walls_windows_break_up(tmp_path):
     def draw(cv2, img):
         # Two strips of rooms (rue de la Pelleterie n°5): the party walls and
