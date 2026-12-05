@@ -661,7 +661,8 @@ float worn(float u, float z, float eave, float seed, float detail) {
   vec2 q = vec2(u, z) + seed * 37.0;
   float fine = noise(q * 5.0);
   // Damp from below: its top wanders between about 0.8 and 2 m, frayed at the edge.
-  float top = 0.8 + 1.2 * noiseRow(q.x * 0.45, 3.0) + 0.25 * noiseRow(q.x * 2.6, 5.0) + 0.15 * detail * fine;
+  float spill = noiseRow(q.x * 0.45, 3.0);
+  float top = 0.8 + 1.2 * spill + 0.25 * noiseRow(q.x * 2.6, 5.0) + 0.15 * detail * fine;
   float damp = 1.0 - smoothstep(top - 0.5, top + 0.08, z);
   float w = 1.0 - damp * (0.3 + 0.18 * (1.0 - smoothstep(0.0, 0.6, z)));
   // Each wall has its own rhythm, so distant houses do not line their marks up into stripes.
@@ -676,10 +677,10 @@ float worn(float u, float z, float eave, float seed, float detail) {
   float mark = smoothstep(0.7, 0.78, run + 0.15 * hang);
 #ifdef WALL_WAITING
   // A wide blind wall has no sills or cornices to start marks, so they would run its whole height
-  // in even stripes. Water runs where the coping breaks or a gutter spills: a coarse noise along
-  // the wall, about three metres to a cycle, sets how far down each stretch's marks reach, from a
+  // in even stripes. Water runs where the coping breaks or a gutter spills, and the damp rises
+  // higher below: the damp's own noise sets how far down each stretch's marks reach, from a
   // short fringe to most of the wall.
-  mark *= smoothstep(0.0, 1.5, z - eave * (0.85 - 0.8 * smoothstep(0.25, 0.75, noiseRow(q.x * 0.3, 11.0))));
+  mark *= clamp((z - eave * (1.2 - 1.4 * spill)) * 0.7, 0.0, 1.0);
 #endif
   w *= 1.0 - 0.26 * detail * mark - 0.26 * hang;
   // Patches with square edges, one cell in seven, in rows that do not line up.
