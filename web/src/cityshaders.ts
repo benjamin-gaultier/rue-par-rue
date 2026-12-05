@@ -674,6 +674,13 @@ float worn(float u, float z, float eave, float seed, float detail) {
   float hang = 1.0 - smoothstep(-0.6, 0.0, eave - z - (0.8 + max(9.0, 0.8 * eave) * n * n) - 0.6 * detail * fine);
   float run = noise(vec2(q.x * 0.9 * fq, q.y * 0.12)) + 0.2 * fine;
   float mark = smoothstep(0.7, 0.78, run + 0.15 * hang);
+#ifdef WALL_WAITING
+  // A wide blind wall has no sills or cornices to start marks, so they would run its whole height
+  // in even stripes. Water runs where the coping breaks or a gutter spills: a coarse noise along
+  // the wall, about three metres to a cycle, sets how far down each stretch's marks reach, from a
+  // short fringe to most of the wall.
+  mark *= smoothstep(0.0, 1.5, z - eave * (0.85 - 0.8 * smoothstep(0.25, 0.75, noiseRow(q.x * 0.3, 11.0))));
+#endif
   w *= 1.0 - 0.26 * detail * mark - 0.26 * hang;
   // Patches with square edges, one cell in seven, in rows that do not line up.
   vec2 cs = vec2(2.3, 1.7);
@@ -1198,8 +1205,8 @@ vec3 waiting(vec3 col, float u, float z, float L, float eave, vec2 aa, float det
   float r = hash(floor(vec2(u / 1.7 + 0.35, z / 1.5)));
   vec2 h = vec2(fract(u / 1.7 + 0.35) * 1.7 - 0.9 * r, fract(z / 1.5) * 1.5 - 0.2 * r);
   col *= 1.0 - 0.7 * rect(h, vec2(0), vec2(0.16, 0.18), aa) * step(0.35, r) * step(0.9, e) * step(2.0, z) * step(z, eave - 0.8) * detail;
-  col *= 1.0 - 0.24 * noise(vec2(u * 1.6, z * 0.07)) * smoothstep(0.3 * eave, eave, z);
-  col *= 0.7 + 0.3 * smoothstep(0.7, 1.3, z - 0.3 * noise(vec2(u * 0.9, 1)));
+  col *= 1.0 - 0.24 * noiseRow(u * 1.6, 17.0) * smoothstep(0.3 * eave, eave, z);
+  col *= 0.7 + 0.3 * smoothstep(0.7, 1.3, z - 0.3 * noiseRow(u * 0.9, 1.0));
   return col;
 }
 #endif
